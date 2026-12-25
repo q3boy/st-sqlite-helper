@@ -32,7 +32,7 @@ export interface Storage {
         create?: boolean;
     }): Promise<void>;
     assertExisting?(): Promise<void>;
-    metadata?(): Promise<ViewerFile>;
+    metadata?(includeFormat?: boolean): Promise<ViewerFile>;
     readSnapshot?(): Promise<{
         bytes: Uint8Array | null;
         metadata?: ViewerFile;
@@ -90,6 +90,7 @@ export declare class SingleDatabase {
     drain(): Promise<void>;
     /** Copy committed memory, including changes still waiting for their background save. */
     committedSnapshot(beforeExport?: () => void): Promise<Uint8Array>;
+    assertSnapshotCurrent(): Promise<void>;
     /** The caller reserved a new target; persist its complete copy before Tavern opens it. */
     createFromSnapshot(bytes: Uint8Array, marker: InitializationMarker, prepare?: (db: Database) => Command[]): Promise<void>;
     /** Maintenance waits for the existing save, never resubmits SQL or retries a failed save. */

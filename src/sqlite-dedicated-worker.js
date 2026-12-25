@@ -35,6 +35,7 @@
 
   // node_modules/semver/internal/constants.js
   var require_constants = __commonJS(function(exports, module) {
+    "use strict";
     var SEMVER_SPEC_VERSION = "2.0.0";
     var MAX_LENGTH = 256;
     var MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER || 9007199254740991;
@@ -63,12 +64,14 @@
 
   // node_modules/semver/internal/debug.js
   var require_debug = __commonJS(function(exports, module) {
+    "use strict";
     var debug = typeof process === "object" && process.env && process.env.NODE_DEBUG && /\bsemver\b/i.test(process.env.NODE_DEBUG) ? (...args) => console.error("SEMVER", ...args) : () => {};
     module.exports = debug;
   });
 
   // node_modules/semver/internal/re.js
   var require_re = __commonJS(function(exports, module) {
+    "use strict";
     var {
       MAX_SAFE_COMPONENT_LENGTH,
       MAX_SAFE_BUILD_LENGTH,
@@ -154,6 +157,7 @@
 
   // node_modules/semver/internal/parse-options.js
   var require_parse_options = __commonJS(function(exports, module) {
+    "use strict";
     var looseOption = Object.freeze({ loose: true });
     var emptyOpts = Object.freeze({});
     var parseOptions = (options) => {
@@ -170,6 +174,7 @@
 
   // node_modules/semver/internal/identifiers.js
   var require_identifiers = __commonJS(function(exports, module) {
+    "use strict";
     var numeric = /^[0-9]+$/;
     var compareIdentifiers = (a, b) => {
       if (typeof a === "number" && typeof b === "number") {
@@ -192,6 +197,7 @@
 
   // node_modules/semver/classes/semver.js
   var require_semver = __commonJS(function(exports, module) {
+    "use strict";
     var debug = require_debug();
     var { MAX_LENGTH, MAX_SAFE_INTEGER } = require_constants();
     var { safeRe: re, t } = require_re();
@@ -474,6 +480,7 @@
 
   // node_modules/semver/functions/parse.js
   var require_parse = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var parse = (version, options, throwErrors = false) => {
       if (version instanceof SemVer) {
@@ -493,6 +500,7 @@
 
   // node_modules/semver/functions/valid.js
   var require_valid = __commonJS(function(exports, module) {
+    "use strict";
     var parse = require_parse();
     var valid = (version, options) => {
       const v = parse(version, options);
@@ -503,6 +511,7 @@
 
   // node_modules/semver/functions/clean.js
   var require_clean = __commonJS(function(exports, module) {
+    "use strict";
     var parse = require_parse();
     var clean = (version, options) => {
       const s = parse(version.trim().replace(/^[=v]+/, ""), options);
@@ -513,6 +522,7 @@
 
   // node_modules/semver/functions/inc.js
   var require_inc = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var inc = (version, release, options, identifier, identifierBase) => {
       if (typeof options === "string") {
@@ -531,6 +541,7 @@
 
   // node_modules/semver/functions/diff.js
   var require_diff = __commonJS(function(exports, module) {
+    "use strict";
     var parse = require_parse();
     var diff = (version1, version2) => {
       const v1 = parse(version1, null, true);
@@ -572,6 +583,7 @@
 
   // node_modules/semver/functions/major.js
   var require_major = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var major = (a, loose) => new SemVer(a, loose).major;
     module.exports = major;
@@ -579,6 +591,7 @@
 
   // node_modules/semver/functions/minor.js
   var require_minor = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var minor = (a, loose) => new SemVer(a, loose).minor;
     module.exports = minor;
@@ -586,6 +599,7 @@
 
   // node_modules/semver/functions/patch.js
   var require_patch = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var patch = (a, loose) => new SemVer(a, loose).patch;
     module.exports = patch;
@@ -593,6 +607,7 @@
 
   // node_modules/semver/functions/prerelease.js
   var require_prerelease = __commonJS(function(exports, module) {
+    "use strict";
     var parse = require_parse();
     var prerelease = (version, options) => {
       const parsed = parse(version, options);
@@ -603,6 +618,7 @@
 
   // node_modules/semver/functions/compare.js
   var require_compare = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var compare = (a, b, loose) => new SemVer(a, loose).compare(new SemVer(b, loose));
     module.exports = compare;
@@ -610,6 +626,7 @@
 
   // node_modules/semver/functions/rcompare.js
   var require_rcompare = __commonJS(function(exports, module) {
+    "use strict";
     var compare = require_compare();
     var rcompare = (a, b, loose) => compare(b, a, loose);
     module.exports = rcompare;
@@ -617,6 +634,7 @@
 
   // node_modules/semver/functions/compare-loose.js
   var require_compare_loose = __commonJS(function(exports, module) {
+    "use strict";
     var compare = require_compare();
     var compareLoose = (a, b) => compare(a, b, true);
     module.exports = compareLoose;
@@ -624,6 +642,7 @@
 
   // node_modules/semver/functions/compare-build.js
   var require_compare_build = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var compareBuild = (a, b, loose) => {
       const versionA = new SemVer(a, loose);
@@ -635,6 +654,7 @@
 
   // node_modules/semver/functions/sort.js
   var require_sort = __commonJS(function(exports, module) {
+    "use strict";
     var compareBuild = require_compare_build();
     var sort = (list, loose) => list.sort((a, b) => compareBuild(a, b, loose));
     module.exports = sort;
@@ -642,6 +662,7 @@
 
   // node_modules/semver/functions/rsort.js
   var require_rsort = __commonJS(function(exports, module) {
+    "use strict";
     var compareBuild = require_compare_build();
     var rsort = (list, loose) => list.sort((a, b) => compareBuild(b, a, loose));
     module.exports = rsort;
@@ -649,6 +670,7 @@
 
   // node_modules/semver/functions/gt.js
   var require_gt = __commonJS(function(exports, module) {
+    "use strict";
     var compare = require_compare();
     var gt = (a, b, loose) => compare(a, b, loose) > 0;
     module.exports = gt;
@@ -656,6 +678,7 @@
 
   // node_modules/semver/functions/lt.js
   var require_lt = __commonJS(function(exports, module) {
+    "use strict";
     var compare = require_compare();
     var lt = (a, b, loose) => compare(a, b, loose) < 0;
     module.exports = lt;
@@ -663,6 +686,7 @@
 
   // node_modules/semver/functions/eq.js
   var require_eq = __commonJS(function(exports, module) {
+    "use strict";
     var compare = require_compare();
     var eq = (a, b, loose) => compare(a, b, loose) === 0;
     module.exports = eq;
@@ -670,6 +694,7 @@
 
   // node_modules/semver/functions/neq.js
   var require_neq = __commonJS(function(exports, module) {
+    "use strict";
     var compare = require_compare();
     var neq = (a, b, loose) => compare(a, b, loose) !== 0;
     module.exports = neq;
@@ -677,6 +702,7 @@
 
   // node_modules/semver/functions/gte.js
   var require_gte = __commonJS(function(exports, module) {
+    "use strict";
     var compare = require_compare();
     var gte = (a, b, loose) => compare(a, b, loose) >= 0;
     module.exports = gte;
@@ -684,6 +710,7 @@
 
   // node_modules/semver/functions/lte.js
   var require_lte = __commonJS(function(exports, module) {
+    "use strict";
     var compare = require_compare();
     var lte = (a, b, loose) => compare(a, b, loose) <= 0;
     module.exports = lte;
@@ -691,6 +718,7 @@
 
   // node_modules/semver/functions/cmp.js
   var require_cmp = __commonJS(function(exports, module) {
+    "use strict";
     var eq = require_eq();
     var neq = require_neq();
     var gt = require_gt();
@@ -738,6 +766,7 @@
 
   // node_modules/semver/functions/coerce.js
   var require_coerce = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var parse = require_parse();
     var { safeRe: re, t } = require_re();
@@ -781,6 +810,7 @@
 
   // node_modules/semver/functions/truncate.js
   var require_truncate = __commonJS(function(exports, module) {
+    "use strict";
     var parse = require_parse();
     var constants = require_constants();
     var SemVer = require_semver();
@@ -819,6 +849,8 @@
 
   // node_modules/semver/internal/lrucache.js
   var require_lrucache = __commonJS(function(exports, module) {
+    "use strict";
+
     class LRUCache {
       constructor() {
         this.max = 1000;
@@ -854,6 +886,7 @@
 
   // node_modules/semver/classes/range.js
   var require_range = __commonJS(function(exports, module) {
+    "use strict";
     var SPACE_CHARACTERS = /\s+/g;
 
     class Range {
@@ -1236,7 +1269,8 @@
 
   // node_modules/semver/classes/comparator.js
   var require_comparator = __commonJS(function(exports, module) {
-    var ANY = Symbol("SemVer ANY");
+    "use strict";
+    var ANY = /* @__PURE__ */ Symbol("SemVer ANY");
 
     class Comparator {
       static get ANY() {
@@ -1347,6 +1381,7 @@
 
   // node_modules/semver/functions/satisfies.js
   var require_satisfies = __commonJS(function(exports, module) {
+    "use strict";
     var Range = require_range();
     var satisfies = (version, range, options) => {
       try {
@@ -1361,6 +1396,7 @@
 
   // node_modules/semver/ranges/to-comparators.js
   var require_to_comparators = __commonJS(function(exports, module) {
+    "use strict";
     var Range = require_range();
     var toComparators = (range, options) => new Range(range, options).set.map((comp) => comp.map((c) => c.value).join(" ").trim().split(" "));
     module.exports = toComparators;
@@ -1368,6 +1404,7 @@
 
   // node_modules/semver/ranges/max-satisfying.js
   var require_max_satisfying = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var Range = require_range();
     var maxSatisfying = (versions, range, options) => {
@@ -1394,6 +1431,7 @@
 
   // node_modules/semver/ranges/min-satisfying.js
   var require_min_satisfying = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var Range = require_range();
     var minSatisfying = (versions, range, options) => {
@@ -1420,6 +1458,7 @@
 
   // node_modules/semver/ranges/min-version.js
   var require_min_version = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var Range = require_range();
     var gt = require_gt();
@@ -1474,6 +1513,7 @@
 
   // node_modules/semver/ranges/valid.js
   var require_valid2 = __commonJS(function(exports, module) {
+    "use strict";
     var Range = require_range();
     var validRange = (range, options) => {
       try {
@@ -1487,6 +1527,7 @@
 
   // node_modules/semver/ranges/outside.js
   var require_outside = __commonJS(function(exports, module) {
+    "use strict";
     var SemVer = require_semver();
     var Comparator = require_comparator();
     var { ANY } = Comparator;
@@ -1553,6 +1594,7 @@
 
   // node_modules/semver/ranges/gtr.js
   var require_gtr = __commonJS(function(exports, module) {
+    "use strict";
     var outside = require_outside();
     var gtr = (version, range, options) => outside(version, range, ">", options);
     module.exports = gtr;
@@ -1560,6 +1602,7 @@
 
   // node_modules/semver/ranges/ltr.js
   var require_ltr = __commonJS(function(exports, module) {
+    "use strict";
     var outside = require_outside();
     var ltr = (version, range, options) => outside(version, range, "<", options);
     module.exports = ltr;
@@ -1567,6 +1610,7 @@
 
   // node_modules/semver/ranges/intersects.js
   var require_intersects = __commonJS(function(exports, module) {
+    "use strict";
     var Range = require_range();
     var intersects = (r1, r2, options) => {
       r1 = new Range(r1, options);
@@ -1578,6 +1622,7 @@
 
   // node_modules/semver/ranges/simplify.js
   var require_simplify = __commonJS(function(exports, module) {
+    "use strict";
     var satisfies = require_satisfies();
     var compare = require_compare();
     module.exports = (versions, range, options) => {
@@ -1625,6 +1670,7 @@
 
   // node_modules/semver/ranges/subset.js
   var require_subset = __commonJS(function(exports, module) {
+    "use strict";
     var Range = require_range();
     var Comparator = require_comparator();
     var { ANY } = Comparator;
@@ -1785,6 +1831,7 @@
 
   // node_modules/semver/index.js
   var require_semver2 = __commonJS(function(exports, module) {
+    "use strict";
     var internalRe = require_re();
     var constants = require_constants();
     var SemVer = require_semver();
@@ -2075,8 +2122,8 @@
   }
 
   // src/protocol.ts
-  var PROTOCOL_VERSION = 27;
-  var BUILD_ID = "18bc5e05-d6e5-4c42-a5be-b8055e2a207e";
+  var PROTOCOL_VERSION = 29;
+  var BUILD_ID = "301ae372-9b1e-4380-993d-610316d2fade";
   var extensionEntryPath = undefined;
   var EXTENSION_NAME = extensionEntryPath?.match(/^\/scripts\/extensions\/third-party\/([^/]+)\/src\/index\.js$/)?.[1] ?? "st-sqlite-helper";
   var EXTENSION_TEMPLATE_PATH = `third-party/${EXTENSION_NAME}/src`;
@@ -2142,25 +2189,6 @@
         chat ? binding.chatIdentityGeneration ?? null : binding.identityGeneration ?? null
       ]);
     }
-    propose(binding, entity, id) {
-      return this.serialize(() => this.access(binding, async (records) => {
-        this.checkRename(binding, entity);
-        this.checkRename(binding, binding.characterEntity);
-        this.checkTarget(binding, id, true);
-        const key = chatKey(entity), old = reference(await records.get(key));
-        if (old?.id && old.id !== id)
-          fail("IDENTITY_CONFLICT", "该文件已确认或提议另一 UUID，不能另建身份。");
-        const next = old?.id === id ? old : {
-          id,
-          generation: (old?.generation ?? 0) + 1,
-          confirmed: false,
-          origin: "generated",
-          ...old?.referenceId ? { referenceId: old.referenceId } : {},
-          parent: binding.charDbId
-        };
-        await records.putChatProposal({ ...binding, scope: "chat", chatDbId: id }, entity, next, old ?? null);
-      }));
-    }
     prepareRole(binding, entity, ensureTarget, create = true) {
       const key = roleKey(entity);
       return this.serialize(async () => {
@@ -2222,16 +2250,8 @@
         return value?.confirmed && value.id && value.referenceId ? value : undefined;
       }));
     }
-    generation(binding, entity, chat = false) {
-      return this.access(binding, async (records) => {
-        const value = reference(await records.get(chat ? chatKey(entity) : roleKey(entity)));
-        if (!value)
-          fail("STALE_IDENTITY", "身份提案尚未保存。");
-        return value.generation;
-      });
-    }
     credential(binding, entity, chat = false) {
-      return this.access(binding, async (records) => {
+      return this.readAccess(binding, async (records) => {
         const fixed = chat ? binding.scope === "chat" : ["char", "chat"].includes(binding.scope ?? "");
         const value = reference(fixed ? (await records.readReference(entity, chat, chat ? binding.chatIdentityGeneration : binding.identityGeneration, chat ? binding.chatDbId : binding.charDbId, chat ? binding.chatReferenceId : binding.characterReferenceId))?.reference : await records.get(chat ? chatKey(entity) : roleKey(entity)));
         if (!value?.referenceId)
@@ -2246,31 +2266,35 @@
           this.currentCoordinates.delete(key);
         }
     }
-    replaceChat(binding, entity, id, expectedId) {
-      return this.serialize(() => this.access(binding, async (records) => {
+    async chatReference(binding, entity, id) {
+      return this.serialize(() => this.readAccess(binding, async (records) => {
         this.checkRename(binding, entity);
         this.checkRename(binding, binding.characterEntity);
-        this.checkTarget(binding, id, true);
-        const key = chatKey(entity), old = reference(await records.get(key));
-        if (old && old.id !== expectedId)
-          fail("STALE_IDENTITY", "检查点身份在覆盖期间已改变，未重新登记。");
-        await records.put(key, {
-          id,
-          generation: (old?.generation ?? 0) + 1,
-          confirmed: true,
-          origin: "generated",
-          parent: binding.charDbId,
-          ...old?.referenceId ? { referenceId: old.referenceId } : {}
-        }, old ?? null);
+        const old = reference(await records.get(chatKey(entity)));
+        if (old && (!old.confirmed || old.parent !== binding.charDbId || !old.id))
+          fail("IDENTITY_CONFLICT", "聊天登记尚未确认或所属角色不符，请扫描核对。");
+        if (id) {
+          this.checkTarget(binding, id, true);
+          await records.assertExclusive(binding.charDbId, id, old?.referenceId);
+        }
+        return old ?? null;
       }));
     }
-    candidate(binding, entity) {
-      return this.access(binding, async (records) => {
-        this.checkRename(binding, entity);
-        this.checkRename(binding, binding.characterEntity);
-        const value = reference(await records.get(chatKey(entity)));
-        return value?.origin === "generated" && !value.confirmed && value.id ? value.id : undefined;
-      });
+    publishChat(parent, entity, id, expected, mode) {
+      return this.serialize(() => this.access(parent, async (records) => {
+        this.checkRename(parent, entity);
+        this.checkRename(parent, parent.characterEntity);
+        if (id)
+          this.checkTarget(parent, id, true);
+        const next = await records.publishChat({ ...parent, scope: "chat", chatDbId: id ?? undefined }, entity, expected, mode);
+        if (expected?.referenceId)
+          this.forgetReference(parent, expected.referenceId, true);
+        return next;
+      }));
+    }
+    async currentChat(binding) {
+      await this.verify(binding, false, true);
+      return this.currentCoordinates.get(this.cacheKey(binding, binding.chatEntity, true));
     }
     confirm(binding, entity, id, chat = false, expectedGeneration) {
       return this.serialize(() => this.access(binding, async (records) => {
@@ -2515,11 +2539,11 @@
     }
     if (metaPresent) {
       const version = (await root.query({ sql: `SELECT value FROM ${META} WHERE key='schema_version'` })).rows;
-      if (version.length !== 1 || version[0][0] !== "6")
+      if (version.length !== 1 || !["6", "7"].includes(String(version[0][0])))
         result.push({
           kind: "version",
           message: "管理结构版本无效。",
-          detail: `结构版本为 ${version.length === 1 ? String(version[0][0]) : "空"}，应为 6。`
+          detail: `结构版本为 ${version.length === 1 ? String(version[0][0]) : "空"}，应为 6 或 7。`
         });
     }
     if ((await root.query({ sql: "SELECT * FROM pragma_foreign_key_check" })).rows.length)
@@ -2649,14 +2673,7 @@
                 message: "改名聊天的数据库编号或所属角色登记与原对象不同，未修改引用。"
               });
             await records.renameChat(row.oldEntity, row.newEntity, row.expected);
-          } else if (parent?.id && parent.confirmed)
-            await records.confirmUnknownRename(row.newEntity, true, {
-              id: observedId,
-              generation: 1,
-              confirmed: observedId !== null,
-              origin: "legacy",
-              parent: parent.id
-            });
+          }
         }
         this.tasks.delete(key);
         return { ...row, stage: "applied" };
@@ -3035,6 +3052,8 @@
   var isSQLiteDatabase = (bytes) => sqliteHeader.every((value, index) => bytes[index] === value);
   function createChatDatabaseCodec(module) {
     const wasm = new WebAssembly.Instance(module).exports;
+    if (typeof wasm.transform_bytes !== "function")
+      throw new Error("Brotli 编解码器缺少字节接口。");
     return (bytes, encode, quality = 4) => {
       const input = wasm.alloc(bytes.length);
       try {
@@ -3119,7 +3138,7 @@
     backgroundFailure;
     tail = Promise.resolve();
     onUnsavedChanged;
-    constructor(SQL, storage, onBackgroundSaveFailed, saveDebounceMs = 1000) {
+    constructor(SQL, storage, onBackgroundSaveFailed, saveDebounceMs = 500) {
       this.SQL = SQL;
       this.storage = storage;
       this.onBackgroundSaveFailed = onBackgroundSaveFailed;
@@ -3166,6 +3185,15 @@
         const bytes = db.export();
         this.configure(db);
         return bytes;
+      });
+    }
+    async assertSnapshotCurrent() {
+      await this.enqueue(async () => {
+        if (this.transient || !this.storage.metadata || !this.fileBaseline)
+          return;
+        const current = await this.storage.metadata();
+        if (current.lastModified !== this.fileBaseline.lastModified || current.size !== this.fileBaseline.size || current.relativePath !== this.fileBaseline.relativePath)
+          throw new ServiceError({ code: "LOAD_FAILED", message: "源聊天库已被外部修改，请先处理修改后再复制。" });
       });
     }
     createFromSnapshot(bytes, marker, prepare = () => []) {
@@ -3937,7 +3965,7 @@
           if (!this.storage.metadata)
             throw new ServiceError({ code: "UNSUPPORTED_ENVIRONMENT", message: "当前存储未提供实际文件信息。" });
           try {
-            return await this.storage.metadata();
+            return await this.storage.metadata(true);
           } catch (error) {
             if (error instanceof ServiceError)
               throw error;
@@ -4136,7 +4164,7 @@
 
   // src/worker/storage.ts
   var PROBE_FILE_PREFIX = "__st_sqlite_helper_probe__/";
-  var indexedDbSource = (source) => ("mode" in source) && source.mode === "indexeddb";
+  var indexedDbSource = (source) => "mode" in source && source.mode === "indexeddb";
   function storageDirectory(source) {
     if ("storageId" in source) {
       if (source.mode === "indexeddb")
@@ -4305,11 +4333,12 @@
     async read() {
       return (await this.readSnapshot()).bytes;
     }
-    async metadata() {
+    async metadata(includeFormat = false) {
       const record = await indexedDbRecord(this.path);
       if (!record)
         throw new DOMException("数据库文件不存在。", "NotFoundError");
       return {
+        ...includeFormat ? { format: isSQLiteDatabase(record.bytes) ? "sqlite" : "brotli" } : {},
         directoryName: "IndexedDB",
         name: this.path.split("/").at(-1),
         size: record.bytes.length,
@@ -4414,12 +4443,18 @@
         relativePath: [...databaseLocation(this.charDbId, this.chatDbId).directories, file.name].join("/")
       };
     }
-    async metadata() {
+    async metadata(includeFormat = false) {
       await this.permission();
       const file = (await this.files(await this.target(false)))[0];
       if (!file)
         throw new DOMException("数据库文件不存在。", "NotFoundError");
-      return this.fileMetadata(file);
+      const metadata = this.fileMetadata(file);
+      if (!includeFormat)
+        return metadata;
+      return {
+        ...metadata,
+        format: isSQLiteDatabase(new Uint8Array(await file.slice(0, 16).arrayBuffer())) ? "sqlite" : "brotli"
+      };
     }
     async remove() {
       if (!isUuid(this.charDbId) || this.chatDbId !== undefined && !isUuid(this.chatDbId))
@@ -4777,6 +4812,16 @@
       return file.status === "missing";
     return file.status === "exists" && file.relativePath === expectedFile && (expectedFileFormat === undefined || file.format === expectedFileFormat);
   }
+  async function scanPhysicalPaths(source, charDbId, chatDbId) {
+    assertTarget(charDbId, chatDbId);
+    const base = databasePath(charDbId, chatDbId);
+    const paths = chatDbId && !indexedDbSource(source) && !(("mode" in source) && source.mode === "opfs") ? [base, `${base}.br`] : [base];
+    const present = [];
+    for (const path of paths)
+      if (await storageEntryExists(source, path, "file"))
+        present.push(path);
+    return present.sort();
+  }
   function chatCandidate(source, path) {
     const part = parseDatabasePath(path, "file");
     const development = !indexedDbSource(source) && !(("mode" in source) && source.mode === "opfs");
@@ -4963,6 +5008,20 @@
   class EntityDeletions {
     storage;
     changed;
+    verifiedChats = new Map;
+    chatKey(b, r) {
+      return JSON.stringify([domain3(b), r.parent, r.referenceId, r.generation]);
+    }
+    rememberChat(binding, ref, integrity) {
+      if (ref.confirmed && ref.referenceId && ref.id === integrity)
+        this.verifiedChats.set(this.chatKey(binding, ref), integrity);
+    }
+    async forgetChat(binding, entity) {
+      const old = await this.storage.manageEntities(binding, (records) => records.referenceInfo(entity, true), true);
+      if (old)
+        this.verifiedChats.delete(this.chatKey(binding, old.reference));
+      return old?.reference;
+    }
     tasks = new Map;
     cleanups = new Map;
     discoveries = new Map;
@@ -5104,6 +5163,7 @@
         ...!input.chat ? { roleRecordId: found.roleRecordId } : {},
         children: found.children,
         credentials: found.credentials,
+        verifiedChatIds: found.credentials.filter((c) => c.chat && c.id && this.verifiedChats.get(this.chatKey(binding, c)) === c.id).map((c) => c.referenceId),
         phase: "observed",
         version: 1
       };
@@ -5261,7 +5321,7 @@
           } else if (!request.removeFile && local?.status === "exists")
             return blocked("文件引用已改变，本次确认范围没有允许删除文件，请重新扫描。");
           else {
-            const tasks = await this.cleanup(binding, task.taskId, request.expectedFile, request.expectedFileFormat);
+            const tasks = await this.cleanup(binding, task.taskId, request.expectedFile, request.expectedFileFormat, request.expectedFiles);
             const outcome = tasks.find((row) => row.taskId === task.taskId);
             if (outcome?.phase !== "done")
               return blocked(outcome?.reason === "permission-required" ? "目录权限不足，文件未确认清理；请恢复授权后重试。" : outcome?.reason === "file-remove-failed" ? "数据库文件删除失败，保留管理记录，请重试。" : "原数据库保存或清理结果尚未确认，保留管理记录，请先核对原操作。");
@@ -5324,7 +5384,7 @@
       }).catch(() => {});
       return work;
     }
-    async cleanup(binding, selectedTaskId, expectedFile, expectedFileFormat) {
+    async cleanup(binding, selectedTaskId, expectedFile, expectedFileFormat, expectedFiles) {
       const tasks = await this.storage.manageEntities(binding, async () => structuredClone([...this.cleanups].filter(([key]) => this.inDomain(binding, key)).map(([, task]) => task)));
       const results = [];
       for (let task of tasks) {
@@ -5364,7 +5424,7 @@
           }
           this.storage.sealCleanup(target);
           await this.storage.drainCleanup(target);
-          await this.storage.removeCleanupFile(target, check, expectedFile, expectedFileFormat);
+          await this.storage.removeCleanupFile(target, check, expectedFile, expectedFileFormat, expectedFiles);
           if (!selectedTaskId)
             await this.storage.manageEntities(binding, (records) => records.deletions.finishCleanup(task));
           await update("done");
@@ -5849,10 +5909,14 @@
         throw failed2("管理表被其他 SQLite 对象替代。");
       const names = rows.map((r) => String(r[0]));
       if (!names.length)
-        await this.root.transaction([...SCHEMA6.map((sql) => ({ sql })), { sql: `INSERT INTO ${META} VALUES('schema_version','6')` }], undefined, { management: true });
+        await this.root.transaction([...SCHEMA6.map((sql) => ({ sql })), { sql: `INSERT INTO ${META} VALUES('schema_version','7')` }], undefined, { management: true });
       else if (known.some((name) => !names.includes(name)))
         throw failed2("管理结构不完整，拒绝补造记录。");
       await assertSchema6(this.root);
+      if (names.length && (await this.root.query({ sql: `SELECT value FROM ${META} WHERE key='schema_version'` })).rows[0]?.[0] === "6")
+        await this.root.transaction([{ sql: `UPDATE ${META} SET value='7' WHERE key='schema_version'` }], undefined, {
+          management: true
+        });
     }
     async read(binding) {
       await this.ready();
@@ -5865,6 +5929,10 @@
       if (!["generated", "legacy"].includes(String(row[0])) || !["never", "creating", "ready"].includes(String(row[1])))
         throw failed2("目标创建记录无效。");
       return { origin: row[0], state: row[1] };
+    }
+    async beginCopy(binding) {
+      await this.ready();
+      await this.root.transaction([{ sql: `INSERT INTO ${TARGETS} VALUES(?,?,?,'generated','creating')`, binds: key(binding) }], undefined, { management: true });
     }
     async generatedCommands(binding) {
       const old = await this.read(binding);
@@ -5935,7 +6003,7 @@
         throw error;
       }
     }
-    async resolve() {
+    async resolve(forFork = false) {
       if (this.memoryCommitted && this.loaded && this.db.availability === "ready") {
         if (!this.db.hasPendingFirstCommit)
           await this.db.assertFileExisting();
@@ -5943,8 +6011,11 @@
       }
       let record = await this.targets.read(this.binding);
       if (!record) {
-        if (!await this.db.fileExists())
+        if (!await this.db.fileExists()) {
+          if (forFork)
+            return { origin: "generated", state: "never" };
           throw failed2("已有编号没有登记且文件缺失，不能建立空库替代。");
+        }
         await this.openAndVerify(false);
         await this.targets.legacy(this.binding);
         return { origin: "legacy", state: "ready" };
@@ -5971,8 +6042,11 @@
       return task(this.db);
     }
     async snapshot() {
-      const record = await this.resolve();
-      return record.state === "never" ? undefined : this.db.committedSnapshot();
+      const record = await this.resolve(true);
+      if (record.state === "never")
+        return;
+      await this.db.assertSnapshotCurrent();
+      return this.db.committedSnapshot();
     }
     async refresh(onlyChanged = false) {
       const record = await this.resolve();
@@ -6151,7 +6225,7 @@
         return;
       const commands = [], cleanups = [];
       const candidate = (r, chat) => {
-        if (!r.id)
+        if (!r.id || chat && !task.verifiedChatIds?.includes(r.referenceId))
           return;
         const charDbId = chat ? r.parent : r.id, chatDbId = chat ? r.id : undefined;
         if (cleanups.some((t) => t.scope === (chat ? "chat" : "char") && t.charDbId === charDbId && t.chatDbId === chatDbId))
@@ -6422,15 +6496,59 @@
         return this.putReference(c, validateReference(value, c.chat), expected === null ? null : validateReference(expected, c.chat));
       throw invalid4("只支持角色或聊天引用记录。");
     }
-    async putChatProposal(binding, entity, value, expected) {
+    async unlinkChat(entity, old) {
+      const c = coordinate(entity, true);
+      await saveEntities(this.root, [
+        referenceGuard(c, old),
+        { sql: `DELETE FROM ${CHATS} WHERE chat_id=?`, binds: [old.referenceId] }
+      ]);
+    }
+    async assertExclusive(parent, id, except) {
+      if ((await this.root.query({
+        sql: `SELECT 1 FROM ${CHATS} WHERE parent_char_dbid=? AND chat_dbid=? AND state<>'deleted' AND chat_id<>? LIMIT 1`,
+        binds: [parent, id, except ?? -1]
+      })).rows.length)
+        throw entityConflict("同一角色的其他聊天已使用这个 integrity，请扫描核对。");
+    }
+    async publishChat(binding, entity, expected, mode) {
       await this.ready();
-      const c = coordinate(entity, true), next = validateReference(value, true);
-      const commands = await this.referenceCommands(c, next, expected === null ? null : validateReference(expected, true));
-      commands.push(...await this.targets.generatedCommands(binding));
-      if (!commands.length)
+      const c = coordinate(entity, true);
+      const old = await currentReference(this.root, c);
+      if (expected ? !old || !this.sameReference(old, expected) : !!old)
+        throw entityConflict("聊天原登记已改变，请重新核对。");
+      if (mode === "unlink") {
+        if (old)
+          await this.unlinkChat(entity, old);
         return;
+      }
+      const { chatDbId: id, charDbId: parent } = binding;
+      await this.assertExclusive(parent, id, old?.referenceId);
+      const next = {
+        id,
+        parent,
+        generation: (old?.generation ?? 0) + 1,
+        confirmed: true,
+        origin: mode === "existing" ? "legacy" : "generated",
+        referenceId: old?.referenceId
+      };
+      const commands = await this.referenceCommands(c, next, expected);
+      if (mode === "copied") {
+        const where = "scope='chat' AND char_dbid=? AND chat_dbid=? AND origin='generated' AND state='creating'";
+        commands.push(rawGuard(`SELECT 1 FROM ${TARGETS} WHERE ${where}`, [parent, id]), {
+          sql: `UPDATE ${TARGETS} SET state='ready' WHERE ${where}`,
+          binds: [parent, id]
+        });
+      } else if (mode === "empty") {
+        const state = await this.targets.read(binding);
+        if (state && state.state !== "never")
+          throw entityConflict("聊天库已有建库记录，未按空库接入。");
+        if (!state)
+          commands.push({ sql: `INSERT INTO ${TARGETS} VALUES('chat',?,?,'generated','never')`, binds: [parent, id] });
+      } else if (!await this.targets.read(binding))
+        commands.push({ sql: `INSERT INTO ${TARGETS} VALUES('chat',?,?,'legacy','ready')`, binds: [parent, id] });
       await saveEntities(this.root, commands);
       await this.checkReference(c, next);
+      return await currentReference(this.root, c);
     }
     async referenceCommands(c, value, expected) {
       const old = await currentReference(this.root, c);
@@ -6569,20 +6687,6 @@
     return "usable";
   }
   var repairDatabaseUsable = (database, origin) => classifyScanDatabase(database, origin) === "usable";
-  function decideChatAssociation(facts) {
-    const { original, observed } = facts;
-    if (original?.state === "usable")
-      return { kind: "use", id: original.id };
-    if (original?.state === "missing" && facts.neverCreated && (!observed || sameId(original.id, observed.id)))
-      return { kind: "use", id: original.id };
-    if (original?.state === "needs-repair")
-      return { kind: "blocked", reason: "original-needs-repair" };
-    if (original?.state === "unknown")
-      return { kind: "blocked", reason: "original-unknown" };
-    if (observed?.state === "usable")
-      return facts.observedOwnedElsewhere ? { kind: "blocked", reason: "observed-owned-elsewhere" } : { kind: "use", id: observed.id };
-    return { kind: "blocked", reason: "no-usable-database" };
-  }
 
   // src/worker/scan-repair.ts
   var changed = (message = "扫描后数据发生变化，本项未执行。请重新扫描。") => ({
@@ -6614,10 +6718,10 @@
     }
     if (request?.scope !== "chat")
       throw new ServiceError({ code: "INVALID_REQUEST", message: "扫描修复范围无效。" });
-    if (!request || !["check", "apply"].includes(request.phase) || ![request.avatar, request.file].every((value) => typeof value === "string" && !!value && value.length <= 4096 && !value.includes("\x00")) || !isUuid(request.charDbId) || !isUuid(request.chatDbId) || !("expectedRole" in request) || !("expectedChat" in request) || !("expectedTarget" in request) || request.expectedRole !== null && (!request.expectedRole || request.expectedRole.scope !== "char" || request.expectedRole.avatar !== request.avatar) || request.expectedChat !== null && (!request.expectedChat || request.expectedChat.scope !== "chat" || request.expectedChat.avatar !== request.avatar || request.expectedChat.file !== request.file) || request.expectedTarget !== null && (!request.expectedTarget || request.expectedTarget.scope !== "chat" || request.expectedTarget.charDbId !== request.charDbId || request.expectedTarget.chatDbId !== request.chatDbId) || (request.phase === "apply" ? request.confirmedChatId !== request.chatDbId : request.confirmedChatId !== undefined))
+    if (!request || !["check", "apply"].includes(request.phase) || ![request.avatar, request.file].every((value) => typeof value === "string" && !!value && value.length <= 4096 && !value.includes("\x00")) || !isUuid(request.charDbId) || !isUuid(request.chatDbId) || request.legacySource !== undefined && (!isUuid(request.legacySource) || request.legacySource === request.chatDbId) || !("expectedRole" in request) || !("expectedChat" in request) || !("expectedTarget" in request) || request.expectedRole !== null && (!request.expectedRole || request.expectedRole.scope !== "char" || request.expectedRole.avatar !== request.avatar) || request.expectedChat !== null && (!request.expectedChat || request.expectedChat.scope !== "chat" || request.expectedChat.avatar !== request.avatar || request.expectedChat.file !== request.file) || request.expectedTarget !== null && (!request.expectedTarget || request.expectedTarget.scope !== "chat" || request.expectedTarget.charDbId !== request.charDbId || request.expectedTarget.chatDbId !== request.chatDbId) || (request.phase === "apply" ? request.confirmedChatId !== request.chatDbId : request.confirmedChatId !== undefined))
       throw new ServiceError({ code: "INVALID_REQUEST", message: "扫描修复需要固定聊天、原登记和已读回的目标编号。" });
   }
-  async function repairScanRegistration(root, request, readDatabase, assertAvailable, invalidate = () => {}) {
+  async function repairScanRegistration(root, request, readDatabase, assertAvailable, invalidate = () => {}, copyLegacy) {
     validateScanRepair(request);
     if (request.scope === "char")
       return repairRoleRegistration(root, request, readDatabase, assertAvailable, invalidate);
@@ -6629,7 +6733,7 @@
     const role = roles[0];
     const chats = snapshot.records.filter((row) => row.scope === "chat" && row.avatar === request.avatar && row.file === request.file && row.state !== "deleted");
     const chat = chats[0];
-    const target = snapshot.targets.find((row) => row.scope === "chat" && row.charDbId === request.charDbId && row.chatDbId === request.chatDbId);
+    let target = snapshot.targets.find((row) => row.scope === "chat" && row.charDbId === request.charDbId && row.chatDbId === request.chatDbId);
     const parentTarget = snapshot.targets.find((row) => row.scope === "char" && row.charDbId === request.charDbId);
     if (roles.length > 1 || chats.length > 1 || !sameRecord(role, request.expectedRole) || !sameRecord(chat, request.expectedChat) || !sameTarget(target, request.expectedTarget))
       return changed();
@@ -6639,33 +6743,42 @@
       return changed("已有其他角色使用这份数据，本项未执行。请重新扫描。");
     if (role && snapshot.records.some((row) => row.scope === "chat" && row.parentReferenceId === role.referenceId && row.state !== "deleted" && row.parent !== request.charDbId))
       return changed("现有聊天的父角色登记不一致，本项未执行。请重新扫描。");
-    if (snapshot.records.some((row) => row.scope === "chat" && row.state !== "deleted" && row.id === request.chatDbId && row.parent !== request.charDbId))
-      return changed("这份聊天数据的现有归属不一致，本项未执行。请重新扫描。");
+    if (snapshot.records.some((row) => row.scope === "chat" && row.state !== "deleted" && row.id === request.chatDbId && row.parent === request.charDbId && row.referenceId !== chat?.referenceId))
+      return changed("这份聊天数据已有其他聊天使用，本项未执行。请重新扫描。");
     const database = await readDatabase(request.charDbId, request.chatDbId);
-    const origin = target?.origin ?? (snapshot.records.some((row) => row.scope === "chat" && row.parent === request.charDbId && row.id === request.chatDbId && row.origin === "generated") ? "generated" : "legacy");
-    const never = database.status === "missing" && target?.origin === "generated" && target.state === "never" && chat?.id === request.chatDbId;
     const originalId = chat?.confirmed ? chat.id : null;
-    const originalTarget = snapshot.targets.find((row) => row.scope === "chat" && row.charDbId === request.charDbId && row.chatDbId === originalId);
-    const original = originalId ? {
-      id: originalId,
-      state: classifyScanDatabase(originalId === request.chatDbId ? database : await readDatabase(request.charDbId, originalId), originalId === request.chatDbId ? origin : originalTarget?.origin ?? (snapshot.records.some((row) => row.scope === "chat" && row.parent === request.charDbId && row.id === originalId && row.origin === "generated") ? "generated" : "legacy"))
-    } : undefined;
-    const decision = decideChatAssociation({
-      original,
-      observed: { id: request.chatDbId, state: classifyScanDatabase(database, origin) },
-      neverCreated: never,
-      observedOwnedElsewhere: !!originalId && originalId !== request.chatDbId && snapshot.records.some((row) => row.scope === "chat" && row.state !== "deleted" && row.referenceId !== chat.referenceId && row.parent === request.charDbId && row.id === request.chatDbId)
-    });
-    if (decision.kind === "blocked")
-      return changed(decision.reason === "original-needs-repair" ? "原数据需要先修复结构，本项未改用其他数据。请重新扫描并处理对应的修复项目。" : decision.reason === "original-unknown" ? "原登记的数据尚不能确认，请重新扫描。" : decision.reason === "observed-owned-elsewhere" ? "另一份数据已有其他聊天登记，本项未改用该数据。请重新扫描。" : "本次不能恢复关联，原文件保留。请重新扫描，查看是否可以修复或重新开始使用。");
-    if (decision.id !== request.chatDbId)
-      return changed("原登记的数据仍可用，本项未改用另一份数据。请重新扫描。");
+    const explicit = request.legacySource;
+    if (originalId && originalId !== request.chatDbId)
+      return changed("已有确认的其他聊天数据关联，不能由扫描直接改用另一份数据。");
+    const origin = explicit ? "generated" : target?.origin ?? chat?.origin ?? "legacy";
+    const never = database.status === "missing" && target?.origin === "generated" && target.state === "never" && originalId === request.chatDbId;
+    if (explicit) {
+      if (!role?.confirmed || role.id !== request.charDbId || originalId || target || database.status !== "missing")
+        return changed("当前编号已有数据或登记，不能覆盖。请重新扫描。");
+      const legacyTarget = snapshot.targets.find((row) => row.scope === "chat" && row.charDbId === request.charDbId && row.chatDbId === explicit);
+      if (legacyTarget?.state === "never" || !repairDatabaseUsable(await readDatabase(request.charDbId, explicit), legacyTarget?.origin ?? "legacy"))
+        return changed("所选旧库已无法确认，请重新扫描。");
+    } else if (!originalId && target?.state === "creating" || !never && !repairDatabaseUsable(database, origin)) {
+      return changed("当前编号的数据无法确认，原文件保留。请重新扫描。");
+    }
     const parentOrigin = parentTarget?.origin ?? (snapshot.records.some((row) => row.scope === "char" && row.id === request.charDbId && row.origin === "generated") ? "generated" : "legacy");
     const parentReady = parentTarget?.state !== "ready" && repairDatabaseUsable(await readDatabase(request.charDbId), parentOrigin);
     assertAvailable();
     if (request.phase === "check")
       return { status: "checked", message: "已复核，可以恢复聊天关联。", registrationChanged: false };
-    const commands = [];
+    if (explicit) {
+      if (!copyLegacy)
+        throw new ServiceError({ code: "INVALID_REQUEST", message: "旧库复制入口不可用。" });
+      await copyLegacy(request.charDbId, explicit, request.chatDbId);
+      target = {
+        scope: "chat",
+        charDbId: request.charDbId,
+        chatDbId: request.chatDbId,
+        origin: "generated",
+        state: "creating"
+      };
+    }
+    const commands = snapshot.schemaVersion === 6 ? [{ sql: "UPDATE __stsh_meta SET value='7' WHERE key='schema_version'" }] : [];
     const guards = [
       rawGuard(role ? `SELECT 1 FROM ${ROLES} WHERE role_id=? AND avatar_name=? AND char_dbid IS ? AND generation=? AND confirmed=? AND origin=? AND state='active'` : `SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM ${ROLES} WHERE avatar_name=? AND state='active')`, role ? [role.referenceId, role.avatar, role.id, role.generation, Number(role.confirmed), role.origin] : [request.avatar]),
       rawGuard(chat ? `SELECT 1 FROM ${CHATS} WHERE chat_id=? AND role_id=? AND file_name=? AND chat_dbid IS ? AND parent_char_dbid=? AND generation=? AND confirmed=? AND origin=? AND state='active'` : `SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM ${CHATS} c JOIN ${ROLES} r USING(role_id) WHERE r.avatar_name=? AND c.file_name=? AND c.state<>'deleted')`, chat ? [
@@ -6773,7 +6886,7 @@
     assertAvailable();
     if (request.phase === "check")
       return { status: "checked", message: "已复核，可以修复角色登记。", registrationChanged: false };
-    const commands = [];
+    const commands = snapshot.schemaVersion === 6 ? [{ sql: "UPDATE __stsh_meta SET value='7' WHERE key='schema_version'" }] : [];
     if (!target)
       commands.push({ sql: `INSERT INTO ${TARGETS} VALUES('char',?,'',?,'ready')`, binds: [request.charDbId, origin] });
     else if (target.state !== "ready")
@@ -7109,17 +7222,17 @@
     try {
       parsedVersion = typeof version === "string" ? JSON.parse(version) : undefined;
     } catch {}
-    if (typeof parsedVersion === "number" && Number.isSafeInteger(parsedVersion) && parsedVersion >= 0 && parsedVersion !== 6)
+    if (typeof parsedVersion === "number" && Number.isSafeInteger(parsedVersion) && parsedVersion >= 0 && parsedVersion !== 6 && parsedVersion !== 7)
       return block("unknown-version", "__stsh_meta");
     const normalizedMeta = [...metaKeys.values()];
     metaCount = metaKeys.size;
-    versionChanged = version !== "6";
+    versionChanged = version !== "6" && version !== "7";
     if (versionChanged) {
       const existing = normalizedMeta.find((row) => row[0] === "schema_version");
       if (existing)
-        existing[1] = "6";
+        existing[1] = "7";
       else
-        normalizedMeta.push(["schema_version", "6"]);
+        normalizedMeta.push(["schema_version", "7"]);
     }
     result.rows.__stsh_meta = normalizedMeta;
     const targets = result.rows.__stsh_targets;
@@ -7582,7 +7695,7 @@
           binds: row
         });
     if (!replacement.has("__stsh_meta") && decision.reasons.some((reason) => reason.code === "repair-version"))
-      commands.push({ sql: "INSERT OR REPLACE INTO __stsh_meta(key,value) VALUES('schema_version','6')" });
+      commands.push({ sql: "INSERT OR REPLACE INTO __stsh_meta(key,value) VALUES('schema_version','7')" });
     commands.push(check(`SELECT count(*)=0 FROM pragma_foreign_key_check WHERE "table" IN ('__stsh_roles','__stsh_chats','__stsh_targets','__stsh_meta')`));
     for (const name of [...tableNames].reverse())
       if (replacement.has(name))
@@ -7598,6 +7711,12 @@
       return { status: "blocked", plan: current.plan };
     if (current.plan.kind === "none")
       return { status: "unchanged", plan: current.plan };
+    const version = current.decision.rows.__stsh_meta?.find((row) => row[0] === "schema_version");
+    if (version?.[1] === "6") {
+      version[1] = "7";
+      if (!current.decision.reasons.some((reason) => reason.code === "repair-version"))
+        current.decision.reasons.push({ code: "repair-version", object: "__stsh_meta" });
+    }
     await root.transaction(commandsFor(current.facts, current.decision), undefined, { management: true });
     const saved = await readManagementRepairFacts(root), schema = await inspectSchema6(root);
     if (schema.state !== "valid")
@@ -7620,7 +7739,7 @@
   }
 
   // src/database-maintenance-rules.ts
-  function decideDatabaseMaintenance(target, snapshot, database, repair, observations = []) {
+  function decideDatabaseMaintenance(target, snapshot, database, repair, observations = [], discovery) {
     const records = snapshot.records.filter((r) => r.scope === target.scope && r.id?.toLowerCase() === (target.scope === "chat" ? target.chatDbId : target.charDbId).toLowerCase() && (target.scope === "char" || r.parent?.toLowerCase() === target.charDbId.toLowerCase()));
     const plan = {
       kind: "blocked",
@@ -7648,9 +7767,11 @@
       plan.kind = "none";
       return plan;
     }
+    if (target.scope === "chat" && (observations.filter((o) => o.scope === "chat" && o.status === "same" && o.observedId === target.chatDbId).length > 1 || discovery && (!discovery.complete || discovery.matches.filter((match) => match.observedId === target.chatDbId).length > 1)))
+      return block("owner-readback-required");
     if (!records.length || !records.some((r) => r.state !== "deleted" && r.confirmed))
       return block("owner-unconfirmed");
-    if (records.some((r) => r.state !== "deleted" && !observations.some((o) => o.scope === r.scope && o.referenceId === r.referenceId && o.avatar === r.avatar && o.file === r.file && o.status === "same" && (r.scope === "char" || o.observedId === r.id))))
+    if (records.some((r) => r.state !== "deleted" && !observations.some((o) => o.scope === r.scope && o.referenceId === r.referenceId && o.avatar === r.avatar && o.file === r.file && o.status === "same" && (r.scope === "char" || o.observedId === r.id || o.legacyId === r.id && !!o.observedId))))
       return block("owner-readback-required");
     if (database.status === "unknown" && database.failure !== "database")
       return block("file-unreadable");
@@ -7661,6 +7782,10 @@
     }
     const lostMetadata = repair?.kind === "blocked" && repair.reasons.length > 0 && repair.reasons.every((reason) => ["metadata-columns-unavailable", "metadata-value-unavailable", "metadata-conflict", "object-kind"].includes(reason.code));
     if (database.status === "missing" || database.failure === "database" || repair?.kind === "reset-required" || lostMetadata) {
+      if (target.scope === "chat" && observations.some((o) => o.scope === "chat" && o.legacyId === target.chatDbId && o.observedId !== target.chatDbId))
+        return block("owner-readback-required");
+      if (target.scope === "chat" && discovery && (!discovery.complete || discovery.matches.length > 1 || discovery.matches.some((match) => match.observedId !== target.chatDbId)))
+        return block("owner-readback-required");
       plan.kind = "reset";
       plan.reasons = repair?.reasons ?? [{ code: database.status === "missing" ? "file-missing" : "file-damaged" }];
       plan.loss = [
@@ -7782,7 +7907,7 @@
     if (versions.some((value) => {
       try {
         const version = typeof value === "string" ? JSON.parse(value) : value;
-        return typeof version === "number" && Number.isSafeInteger(version) && version >= 0 && version !== 6;
+        return typeof version === "number" && Number.isSafeInteger(version) && version >= 0 && version !== 6 && version !== 7;
       } catch {
         return false;
       }
@@ -7794,7 +7919,7 @@
         result.lost++;
       return valid && r[0] !== "schema_version";
     }), (r) => String(r[0]));
-    result.rows.__stsh_meta.push(["schema_version", "6"]);
+    result.rows.__stsh_meta.push(["schema_version", "7"]);
     const rawChats = project("__stsh_chats"), rawRoles = project("__stsh_roles");
     const roles = recoverGlobalRoles({
       roles: rawRoles,
@@ -7817,7 +7942,7 @@
     for (const match of matches) {
       if (!text2(match.avatar) || !text2(match.file) || !isUuid(match.parent) || !isUuid(match.chatId) || match.observedId !== match.chatId || match.rolePresent === false)
         continue;
-      if (matches.some((m) => m.avatar === match.avatar && (m.parent !== match.parent || m.file === match.file && m.chatId !== match.chatId)))
+      if (matches.some((m) => m.avatar === match.avatar && (m.parent !== match.parent || m.file === match.file && m.chatId !== match.chatId) || m.parent === match.parent && m.observedId === match.chatId && (m.file !== match.file || m.avatar !== match.avatar)))
         continue;
       let role = result.rows.__stsh_roles.find((r) => r[1] === match.avatar && r[6] === "active");
       if (role && role[2] !== match.parent)
@@ -8470,8 +8595,11 @@
         const registration = records.targets.find((t) => t.scope === target.scope && t.charDbId === target.charDbId && (t.chatDbId ?? "") === (target.scope === "chat" ? target.chatDbId : ""));
         const requireIdentity = registration?.origin === "generated" || records.records.some((r) => r.origin === "generated" && r.id === (target.scope === "chat" ? target.chatDbId : target.charDbId) && (r.scope === "char" || r.parent === target.charDbId));
         const repair = database.status === "checked" ? await inspectScopedRepair(db, target, { requireIdentity }) : undefined;
-        const decision = decideDatabaseMaintenance(target, records, database, repair, evidence.observations);
+        const decision = decideDatabaseMaintenance(target, records, database, repair, evidence.observations, evidence.discovery);
         decision.relativePath = database.relativePath;
+        if (decision.kind === "reset" || target.scope === "chat" && decision.kind === "repair") {
+          decision.physicalFiles = await scanPhysicalPaths(context.directory, target.charDbId, target.scope === "chat" ? target.chatDbId : undefined);
+        }
         if (database.reason)
           decision.diagnostics = [
             ...decision.diagnostics ?? [],
@@ -8480,7 +8608,15 @@
         return {
           plan: {
             ...decision,
-            evidence: await maintenanceDigest({ records, database, repair, target, observations: evidence.observations })
+            evidence: await maintenanceDigest({
+              records,
+              database,
+              repair,
+              target,
+              physicalFiles: decision.physicalFiles,
+              observations: evidence.observations,
+              discovery: evidence.discovery
+            })
           }
         };
       }
@@ -8602,6 +8738,17 @@
     }
   }
   async function maintenanceBackup(directory, plan) {
+    if (plan.physicalFiles) {
+      const paths = new Set(plan.physicalFiles);
+      if (plan.kind === "reset")
+        paths.add(GLOBAL_DATABASE);
+      const files = await Promise.all([...paths].map((path) => readScanFile(directory, path)));
+      return {
+        files,
+        file: files.find((f) => f.relativePath === plan.relativePath),
+        digest: await maintenanceDigest(await Promise.all(files.map(async (file) => [file.relativePath, await maintenanceDigest(file.bytes)])))
+      };
+    }
     if (plan.file === "missing")
       return {};
     const file = await readScanFile(directory, plan.relativePath);
@@ -8646,9 +8793,6 @@
     if (request.scope === "role") {
       if (!request.chatFiles || request.chatFiles.some((file) => typeof file !== "string" || !file || file.includes("\x00")))
         block("chat-list-unavailable");
-      else
-        for (const file of request.chatFiles)
-          files.add(file);
     }
     if (request.scope === "chat" && request.file)
       files.add(request.file);
@@ -8666,18 +8810,34 @@
     if (request.scope === "role" && !request.observations?.some((observation) => observation.scope === "char" && observation.avatar === request.avatar && observation.status === "same") && !request.discovery?.matches.some((match) => match.avatar === request.avatar && match.rolePresent === true))
       block("owner-readback-required");
     let recoverable = false;
+    const newChats = [];
     for (const file of files) {
       const matching = chats.filter((record) => record.file === file);
       const observed = request.observations?.find((observation) => observation.scope === "chat" && (!matching.length || observation.referenceId === matching[0].referenceId) && observation.avatar === request.avatar && observation.file === file);
       const found = request.discovery?.matches.filter((match) => match.avatar === request.avatar && match.file === file) ?? [];
+      const observedId = observed?.observedId ?? found[0]?.observedId;
       if (observed?.status !== "same" && !found.length)
         block("owner-readback-required");
+      if (!isUuid(observedId)) {
+        block("owner-readback-required");
+        continue;
+      }
+      if (request.observations?.some((o) => o.scope === "chat" && o.avatar === request.avatar && o.file !== file && o.observedId === observedId && o.status === "same"))
+        block("conflicting-records");
+      newChats.push({ file, chatDbId: observedId });
+      if (request.scope === "chat" && role?.id) {
+        const otherOwner = snapshot.records.some((r) => r.scope === "chat" && r.state !== "deleted" && r.parent === role.id && r.id === observedId && r.referenceId !== matching[0]?.referenceId);
+        if (otherOwner || matching.some((r) => r.confirmed && r.id === observedId) || snapshot.targets.some((t) => t.scope === "chat" && t.charDbId === role.id && t.chatDbId === observedId) || (await hooks.physicalPaths(role.id, observedId)).length > 0)
+          block("current-identity-in-use");
+      }
       const candidates = new Set;
       for (const record of matching)
         if (record.parent && record.id && isUuid(record.parent) && isUuid(record.id))
           candidates.add(JSON.stringify([record.parent, record.id]));
       if (role?.id && isUuid(role.id) && observed?.observedId && isUuid(observed.observedId))
         candidates.add(JSON.stringify([role.id, observed.observedId]));
+      if (role?.id && observed?.legacyId && isUuid(observed.legacyId))
+        candidates.add(JSON.stringify([role.id, observed.legacyId]));
       for (const match of found)
         candidates.add(JSON.stringify([match.parent, match.chatId]));
       let usable = 0;
@@ -8685,7 +8845,11 @@
         const [parent, id] = JSON.parse(candidate);
         const database = await hooks.readDatabase(parent, id);
         databaseFacts.push(database);
-        preservedFiles.add(database.relativePath);
+        const physical = await hooks.physicalPaths(parent, id);
+        for (const path of physical)
+          preservedFiles.add(path);
+        if (database.status !== "missing" && !physical.includes(database.relativePath))
+          block("file-unreadable");
         const origin = snapshot.targets.find((target) => target.scope === "chat" && target.charDbId === parent && target.chatDbId === id)?.origin;
         if (repairDatabaseUsable(database, origin))
           usable++;
@@ -8697,14 +8861,14 @@
       if (matching.length === 1 && matching[0].confirmed && matching[0].id && databaseFacts.some((database) => database.charDbId === matching[0].parent && database.chatDbId === matching[0].id && repairDatabaseUsable(database, snapshot.targets.find((target) => target.charDbId === database.charDbId && target.chatDbId === database.chatDbId)?.origin)))
         recoverable = true;
     }
-    if (recoverable)
+    if (recoverable && request.scope === "role")
       block("recoverable-association-first");
     if (request.scope === "chat" && chats.length > 1)
       block("conflicting-records");
     if (!plan.reasons.length) {
       plan.kind = "restart";
       plan.newCharDbId = request.scope === "chat" ? role.id : allocate ? uuidV7("string") : undefined;
-      plan.chats = [...files].sort().map((file) => ({ file, chatDbId: allocate ? uuidV7("string") : "" }));
+      plan.chats = newChats.sort((a, b) => a.file.localeCompare(b.file));
       plan.loss = [
         request.scope === "chat" ? "此聊天将开始使用新的插件数据，原有数据不会恢复对应关系；旧数据库文件保留。" : "这个角色及列出的聊天将开始使用新的插件数据，原有对应关系不再使用；旧数据库文件保留。"
       ];
@@ -8719,7 +8883,8 @@
       observations: request.observations,
       discovery: request.discovery,
       chatFiles: request.chatFiles ? [...new Set(request.chatFiles)].sort() : undefined,
-      databaseFacts
+      databaseFacts,
+      preservedFiles: plan.preservedFiles
     });
     hooks.assertAvailable();
     return plan;
@@ -8747,8 +8912,8 @@
       scope: expected.scope,
       avatar: expected.avatar,
       ...expected.file ? { file: expected.file } : {},
-      observations: request.phase === "apply" ? expected.observations : request.observations,
-      discovery: request.phase === "apply" ? expected.discovery : request.discovery,
+      observations: request.observations,
+      discovery: request.discovery,
       chatFiles: request.chatFiles
     }, hooks, false);
     const skipped = (message) => ({
@@ -8761,21 +8926,21 @@
       return skipped("聊天或登记已变化，未重新开始。请重新扫描。");
     if ([current.expectedRole, ...current.expectedChats].some((record) => record && !Number.isSafeInteger((record.generation ?? 0) + 1)))
       return skipped("关联编号已超出支持范围，未重新开始。");
-    if (!expected.newCharDbId || !isUuid(expected.newCharDbId) || expected.chats.length !== current.chats.length || expected.chats.some((chat, index) => !isUuid(chat.chatDbId) || chat.file !== current.chats[index].file) || new Set(expected.chats.map((chat) => chat.chatDbId)).size !== expected.chats.length)
+    if (!expected.newCharDbId || !isUuid(expected.newCharDbId) || expected.chats.length !== current.chats.length || expected.chats.some((chat, index) => !isUuid(chat.chatDbId) || chat.file !== current.chats[index].file || chat.chatDbId !== current.chats[index].chatDbId) || new Set(expected.chats.map((chat) => chat.chatDbId)).size !== expected.chats.length)
       throw new ServiceError({ code: "INVALID_REQUEST", message: "新的身份清单无效。" });
     if (expected.scope === "chat" && expected.newCharDbId !== current.newCharDbId)
       return skipped("父角色已变化，请重新扫描。");
-    if (expected.scope === "role" && await hooks.pathExists(expected.newCharDbId))
+    if (expected.scope === "role" && (await hooks.physicalPaths(expected.newCharDbId)).length)
       return skipped("新角色路径已有文件，请重新扫描。");
     for (const chat of expected.chats)
-      if (await hooks.pathExists(expected.newCharDbId, chat.chatDbId))
+      if ((await hooks.physicalPaths(expected.newCharDbId, chat.chatDbId)).length)
         return skipped("新聊天路径已有文件，请重新扫描。");
     hooks.assertAvailable();
     if (request.phase === "check")
       return { status: "checked", plan: expected };
     if (request.confirmedChats.length !== expected.chats.length || expected.chats.some((chat) => !request.confirmedChats.some((confirmed) => confirmed.file === chat.file && confirmed.chatDbId === chat.chatDbId)))
       throw new ServiceError({ code: "INVALID_REQUEST", message: "所有受影响聊天的新编号尚未读回确认。" });
-    const commands = [];
+    const commands = [{ sql: "UPDATE __stsh_meta SET value='7' WHERE key='schema_version'" }];
     const role = current.expectedRole;
     commands.push(rawGuard(role ? `SELECT 1 FROM ${ROLES} WHERE role_id=? AND avatar_name=? AND char_dbid IS ? AND generation=?` : `SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM ${ROLES} WHERE avatar_name=? AND state='active')`, role ? [role.referenceId, role.avatar, role.id, role.generation] : [expected.avatar]));
     if (expected.scope === "role") {
@@ -8881,6 +9046,21 @@
       });
     }
     commands.push({ kind: "write", sql: `DROP TABLE ${invalid}` }, { kind: "write", sql: `DROP TABLE ${keep}` });
+    return commands;
+  }
+  function prepareChatCopy(copy, references) {
+    if (references === undefined)
+      return [];
+    const rows = copy.exec("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB '_dvs_index_*'")[0]?.values;
+    if (!rows?.length)
+      return [];
+    const tables = rows.map(([name]) => {
+      const indexName = String(name);
+      return { indexName, name: indexName.slice("_dvs_index_".length) };
+    });
+    const commands = compileOrphanPruneCommands(tables, references);
+    if (copy.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='_dvs_gc_counter'").length)
+      commands.push({ kind: "write", sql: "UPDATE _dvs_gc_counter SET successful_updates = 0 WHERE singleton = 1" });
     return commands;
   }
 
@@ -9514,14 +9694,14 @@
             this.beforeManagementRepair?.();
           },
           invalidate: (record) => this.invalidateScanReference?.(captured, record),
-          pathExists: async (charDbId, chatDbId) => {
+          physicalPaths: async (charDbId, chatDbId) => {
             validateScopedTarget({
               ...captured,
               scope: chatDbId ? "chat" : "char",
               charDbId,
               ...chatDbId ? { chatDbId } : {}
             });
-            return (await createStorage(this.source(), charDbId, chatDbId, this.mode === "opfs").readSnapshot()).bytes !== null;
+            return scanPhysicalPaths(this.scanSource(), charDbId, chatDbId);
           },
           readDatabase: async (charDbId, chatDbId) => {
             const db = await this.createDatabase(this.source(), { ...captured, scope: chatDbId ? "chat" : "char", charDbId, ...chatDbId ? { chatDbId } : {} }, this.mode);
@@ -9637,7 +9817,7 @@
           const backup = await maintenanceBackup(this.source(), plan);
           if (instruction.phase === "prepare")
             return { status: "prepared", plan, ...backup };
-          if (backup.file && backup.digest !== instruction.backupDigest)
+          if (backup.digest && backup.digest !== instruction.backupDigest)
             return stop("skipped");
           if (global) {
             const next = { ...this.configuration, configGeneration: this.configuration.configGeneration + 1 };
@@ -9688,11 +9868,9 @@
               }
             } else {
               if (plan.file === "present") {
-                const segments = checkRelativePath(plan.relativePath, "remove");
-                if (typeof segments === "string")
-                  throw new ServiceError({ code: "INVALID_REQUEST", message: segments });
-                await removeStorageEntry(this.source(), segments, "file");
-                changedFile = true;
+                await this.removeSelectedFiles(plan.physicalFiles ?? [plan.relativePath], () => {
+                  changedFile = true;
+                });
                 const remaining = await scanFile(this.scanSource(), target.charDbId, target.scope === "chat" ? target.chatDbId : undefined);
                 if (remaining.status !== "missing")
                   throw new ServiceError({
@@ -9701,6 +9879,7 @@
                   });
               }
               const commands = [
+                { sql: "UPDATE __stsh_meta SET value='7' WHERE key='schema_version'" },
                 {
                   sql: `INSERT INTO ${TARGETS}(scope,char_dbid,chat_dbid,origin,state) VALUES(?,?,?,'generated','never') ON CONFLICT(scope,char_dbid,chat_dbid) DO UPDATE SET origin='generated',state='never'`,
                   binds: [target.scope, target.charDbId, target.scope === "chat" ? target.chatDbId : ""]
@@ -9775,7 +9954,7 @@
           throw new ServiceError({ code: "INSTANCE_DISABLED", message: "管理数据库尚未恢复。" });
         const assertAvailable = () => {
           this.beforeScanRepair?.(captured, instruction);
-          const ids = new Set(instruction.scope === "chat" ? [instruction.chatDbId, instruction.expectedChat?.id].filter(Boolean) : []);
+          const ids = new Set(instruction.scope === "chat" ? [instruction.chatDbId, instruction.expectedChat?.id, instruction.legacySource].filter(Boolean) : []);
           for (const [key, entry] of this.scopedDatabases) {
             const fixed = JSON.parse(key);
             if (fixed[0] !== captured.storageId || fixed[1] !== captured.configGeneration || fixed[3] !== instruction.charDbId)
@@ -9797,7 +9976,7 @@
             await db.close();
           }
         };
-        const result = await repairScanRegistration(this.database, instruction, readDatabase, assertAvailable, (record) => this.invalidateScanReference?.(captured, record));
+        const result = await repairScanRegistration(this.database, instruction, readDatabase, assertAvailable, (record) => this.invalidateScanReference?.(captured, record), (charDbId, sourceId, targetId) => this.copyLegacyForRepair(captured, charDbId, sourceId, targetId));
         if (instruction.phase === "apply" && (result.status === "repaired" || result.status === "unchanged"))
           this.scanRepairCompleted?.(captured, instruction);
         return result;
@@ -9808,6 +9987,25 @@
         throw new ServiceError({ code: "INSTANCE_DISABLED", message: "管理数据库尚未恢复，拒绝删除扫描条目。" });
       await new RootTargets(this.database, true).ready();
       return scanEntryHasBasis(relativePath, entry, await readScanBasis(this.database), this.mode);
+    }
+    async removeSelectedFiles(paths, onRemoved = () => {}) {
+      const done = [];
+      for (const path of paths) {
+        const segments = checkRelativePath(path, "remove");
+        if (typeof segments === "string")
+          throw new ServiceError({ code: "INVALID_REQUEST", message: segments });
+        try {
+          await removeStorageEntry(this.source(), segments, "file");
+          done.push(path);
+          onRemoved();
+        } catch (error) {
+          throw new ServiceError({
+            code: "RESULT_UNCONFIRMED",
+            resultState: "unconfirmed",
+            message: `已确认移除：${done.join("、") || "无"}；尚未确认：${paths.slice(done.length).join("、")}。请重新扫描。${errorData(error).message}`
+          });
+        }
+      }
     }
     removeScanEntry(binding, request) {
       try {
@@ -9851,6 +10049,12 @@
               const current = await scanFile(this.scanSource(), target.charDbId, target.chatDbId);
               if (!matchesScanFile(current, request.expectedFile ?? relativePath, request.expectedFileFormat))
                 return skipped("数据库文件或保存格式已改变，请重新扫描。");
+              if (request.expectedFiles && JSON.stringify(await scanPhysicalPaths(this.scanSource(), target.charDbId, target.chatDbId)) !== JSON.stringify([...request.expectedFiles].sort()))
+                return skipped("数据库文件或保存格式已改变，请重新扫描。");
+              if (request.expectedFiles) {
+                await this.removeSelectedFiles(request.expectedFiles);
+                return { relativePath, status: "removed", message: "已删除列出的数据库文件。" };
+              }
             }
             const outcome = await removeStorageEntry(this.source(), segments, kind);
             if (outcome === "not-empty")
@@ -9867,7 +10071,7 @@
         }
       })();
     }
-    removeScanTarget(binding, target, expectedFile, expectedFileFormat) {
+    removeScanTarget(binding, target, expectedFile, expectedFileFormat, selection) {
       try {
         this.admit();
       } catch (error) {
@@ -9883,34 +10087,102 @@
         const file = await scanFile(this.scanSource(), expected.charDbId, expected.chatDbId);
         if (!matchesScanFile(file, expectedFile, expectedFileFormat))
           return { status: "skipped", message: "数据库文件或保存格式已改变，请重新扫描。" };
+        if (selection?.expectedFiles && JSON.stringify(await scanPhysicalPaths(this.scanSource(), expected.charDbId, expected.chatDbId)) !== JSON.stringify([...selection.expectedFiles].sort()))
+          return { status: "skipped", message: "数据库文件或保存格式已改变，请重新扫描。" };
+        if (expected.scope === "chat" && expected.state === "creating") {
+          const source = selection?.retryLegacySource;
+          if (!source || !isUuid(source) || source === expected.chatDbId || file.status !== "missing")
+            return { status: "skipped", message: "未确认创建的聊天库不能清理，请重新扫描。" };
+          const fixed = { ...binding, scope: "chat", charDbId: expected.charDbId, chatDbId: expected.chatDbId };
+          this.assertIdentityTargetAvailable(fixed);
+          if (this.scopedDatabases.has(bindingKey(fixed)) || (await scanPhysicalPaths(this.scanSource(), expected.charDbId, expected.chatDbId)).length)
+            return { status: "skipped", message: "当前编号已有数据库或正在处理，请重新扫描。" };
+          const refs = await scanRecords(this.database, "");
+          const sourceRecord = refs.records.find((r) => r.scope === "chat" && r.state !== "deleted" && r.confirmed && r.parent === expected.charDbId && r.id === source);
+          const sourceTarget = refs.targets.find((t) => t.scope === "chat" && t.charDbId === expected.charDbId && t.chatDbId === source);
+          if (!sourceRecord || sourceTarget?.state === "never")
+            return { status: "skipped", message: "没有可确认的旧库登记，请重新扫描。" };
+          const read = await this.createDatabase(this.source(), { ...fixed, chatDbId: source }, this.mode);
+          try {
+            const sourceFact = await scanDatabase(read, this.scanSource(), expected.charDbId, source);
+            if (!repairDatabaseUsable(sourceFact, sourceTarget?.origin ?? sourceRecord.origin))
+              return { status: "skipped", message: "原旧库无法确认，请重新扫描。" };
+          } finally {
+            await read.close();
+          }
+        }
+        await this.targets.ready();
         return await new RootEntities(this.database, this.targets).deletions.removeOrphanTarget(expected) ? { status: "removed", message: "初始化登记已删除并确认保存。" } : { status: "skipped", message: "登记已变化，未删除。" };
       });
     }
     execute(binding, task) {
       return this.schedule(binding, (db, lifecycle) => lifecycle ? lifecycle.read(task) : task(db));
     }
-    async copyChat(source, chatDbId, fids) {
-      const bytes = await this.schedule(source, (_db, lifecycle) => lifecycle.snapshot());
-      if (!bytes)
-        return;
-      const target = { ...source, chatDbId };
-      await this.queueChecked(source, async () => {
-        const record = await this.targets.read(target);
-        if (!record || record.state !== "never" || record.origin !== "generated")
-          throw new ServiceError({ code: "IDENTITY_CONFLICT", message: "分支数据库目标已存在，未复制。" });
-        const db = await this.createDatabase(this.source(), target, this.mode);
-        await this.targets.transition(target, record, "creating");
-        await db.createFromSnapshot(bytes, { scope: "chat", charDbId: source.charDbId, chatDbId }, (copy) => {
-          const tables = (copy.exec("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB '_dvs_index_*'")[0]?.values ?? []).map((row) => ({ indexName: String(row[0]), name: String(row[0]).slice("_dvs_index_".length) }));
-          if (!tables.length)
-            return [];
-          const commands = compileOrphanPruneCommands(tables, fids);
-          if (copy.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='_dvs_gc_counter'").length)
-            commands.push({ sql: "UPDATE _dvs_gc_counter SET successful_updates=0 WHERE singleton=1" });
-          return commands;
-        });
-        await this.targets.transition(target, { ...record, state: "creating" }, "ready");
+    chatFacts(binding, verifyFile = false) {
+      return this.queueChecked(binding, async (captured) => {
+        const record = await new RootTargets(this.database, true).read(captured);
+        const live = this.scopedDatabases.get(bindingKey(captured));
+        const db = await this.createDatabase(this.source(), captured, this.mode);
+        try {
+          const file = await db.fileExists();
+          if (file && verifyFile) {
+            await db.openExisting();
+            const marker = await db.getInitializationMarker();
+            if (!marker || marker.scope !== "chat" || marker.charDbId !== binding.charDbId || marker.chatDbId !== binding.chatDbId)
+              throw new ServiceError({
+                code: "IDENTITY_CONFLICT",
+                message: "未登记的聊天文件无法核实库内身份，请扫描核对。"
+              });
+          }
+          return { record, file, live: !!live, committed: live?.db.hasPendingFirstCommit === true };
+        } finally {
+          await db.close();
+        }
       });
+    }
+    async copyChat(source, chatDbId, fids) {
+      const parent = source.chatReferenceId === undefined ? { ...source, scope: "char", chatDbId: undefined, chatEntity: undefined } : undefined;
+      const bytes = await this.schedule(source, (_db, lifecycle) => lifecycle.snapshot(), false, parent);
+      if (!bytes)
+        return null;
+      await this.queueChecked(source, () => this.saveChatCopy({ ...source, chatDbId }, bytes, fids));
+      return chatDbId;
+    }
+    async copyLegacyForRepair(binding, charDbId, sourceId, targetId) {
+      const source = { ...binding, scope: "chat", charDbId, chatDbId: sourceId };
+      const live = this.scopedDatabases.get(bindingKey(source));
+      if (live)
+        await live.tail;
+      const db = live?.db ?? await this.createDatabase(this.source(), source, this.mode);
+      try {
+        const bytes = await (live?.lifecycle ?? new TargetLifecycle(source, db, this.targets)).snapshot();
+        if (!bytes)
+          throw new ServiceError({ code: "LOAD_FAILED", message: "旧库不存在，未恢复关联。" });
+        await this.saveChatCopy({ ...source, chatDbId: targetId }, bytes);
+      } finally {
+        if (!live)
+          await db.close();
+      }
+    }
+    async saveChatCopy(target, bytes, fids) {
+      const { chatDbId, charDbId } = target;
+      this.assertIdentityTargetAvailable(target);
+      await new RootEntities(this.database, this.targets).assertExclusive(charDbId, chatDbId);
+      if (this.scopedDatabases.has(bindingKey(target)) || await this.targets.read(target))
+        throw new ServiceError({ code: "IDENTITY_CONFLICT", message: "副本目标已占用或尚未确认，请扫描核对。" });
+      const db = await this.createDatabase(this.source(), target, this.mode);
+      try {
+        if (await db.fileExists())
+          throw new ServiceError({ code: "IDENTITY_CONFLICT", message: "副本目标已有数据库文件，未覆盖。" });
+        await this.targets.beginCopy(target);
+        await db.createFromSnapshot(bytes, { scope: "chat", charDbId, chatDbId }, (copy) => prepareChatCopy(copy, fids));
+        await db.openExisting();
+        const marker = await db.getInitializationMarker();
+        if (marker?.scope !== "chat" || marker.charDbId !== charDbId || marker.chatDbId !== chatDbId)
+          throw new ServiceError({ code: "LOAD_FAILED", message: "副本保存后读回身份不一致，未切换关联。" });
+      } finally {
+        await db.close();
+      }
     }
     inspect(binding, task) {
       return this.schedule(binding, (db, lifecycle) => lifecycle ? lifecycle.inspect(task, new RootTargets(this.database, true)) : task(db));
@@ -9945,7 +10217,7 @@
         return task((commands, callId, onCommitted) => lifecycle ? lifecycle.write(commands, callId, onCommitted, () => this.assertScoped(binding)) : db.transaction(commands, onCommitted));
       }, true);
     }
-    assertScoped(binding) {
+    assertScoped(binding, reference = binding) {
       if (this.cleanupSeals.has(bindingKey(binding)))
         throw new ServiceError({
           code: "STALE_IDENTITY",
@@ -9953,7 +10225,7 @@
           resultState: "not-applied",
           message: "该数据库正在清理，本次 SQL 未执行。"
         });
-      this.beforeScopedExecution?.(binding);
+      this.beforeScopedExecution?.(reference);
     }
     sealCleanup(binding) {
       this.cleanupSeals.add(bindingKey(binding));
@@ -9979,7 +10251,7 @@
         this.scopedDatabases.delete(bindingKey(binding));
       }
     }
-    removeCleanupFile(binding, authorize = async () => {}, expectedFile, expectedFileFormat) {
+    removeCleanupFile(binding, authorize = async () => {}, expectedFile, expectedFileFormat, expectedFiles) {
       return this.queueChecked(binding, async () => {
         validateScopedTarget(binding);
         if (!this.cleanupSeals.has(bindingKey(binding)) || this.scopedDatabases.has(bindingKey(binding)))
@@ -9995,12 +10267,9 @@
           const current = await scanFile(this.scanSource(), binding.charDbId, binding.chatDbId);
           if (!matchesScanFile(current, expectedFile, expectedFileFormat))
             throw new ServiceError({ code: "STALE_IDENTITY", message: "数据库文件或保存格式已改变，请重新扫描。" });
-          if (expectedFile) {
-            const segments = checkRelativePath(expectedFile, "remove");
-            if (typeof segments === "string")
-              throw new ServiceError({ code: "INVALID_REQUEST", message: segments });
-            await removeStorageEntry(this.source(), segments, "file");
-          }
+          if (expectedFiles && JSON.stringify(await scanPhysicalPaths(this.scanSource(), binding.charDbId, binding.chatDbId)) !== JSON.stringify([...expectedFiles].sort()))
+            throw new ServiceError({ code: "STALE_IDENTITY", message: "数据库文件或保存格式已改变，请重新扫描。" });
+          await this.removeSelectedFiles(expectedFiles ?? (expectedFile ? [expectedFile] : []));
         } else
           await createStorage(this.source(), binding.charDbId, binding.chatDbId, this.mode === "opfs").remove();
       });
@@ -10116,7 +10385,7 @@
         this.reloadPending = false;
       });
     }
-    schedule(binding, task, businessWrite = false) {
+    schedule(binding, task, businessWrite = false, forkParent) {
       try {
         this.admit();
       } catch (error) {
@@ -10153,7 +10422,7 @@
             }
           }
           validateScopedTarget(captured);
-          this.assertScoped(captured);
+          this.assertScoped(captured, forkParent);
           if (!this.database || !this.targets)
             throw new ServiceError({ code: "INSTANCE_DISABLED", message: "root 文件尚未恢复。" });
           const targets = this.targets;
@@ -10175,7 +10444,7 @@
           fixed.pending++;
           const operation = fixed.tail.then(() => {
             try {
-              this.assertScoped(captured);
+              this.assertScoped(captured, forkParent);
             } catch (error) {
               throw businessWrite ? beforeBusinessSqlError(error) : error;
             }
@@ -10488,91 +10757,57 @@
 
   // src/worker/character-identities.ts
   class CharacterIdentities {
-    beforeIssue;
-    beforeRelease;
-    entities = new Map;
-    confirmed = new Set;
-    constructor(beforeIssue = async () => {}, beforeRelease = () => {}) {
-      this.beforeIssue = beforeIssue;
-      this.beforeRelease = beforeRelease;
-    }
+    entries = new Map;
     hasLease(entity) {
-      const entry = this.entities.get(entity);
-      return !!entry?.token || !!entry?.waiters.length;
+      return this.entries.has(entity);
     }
     hasWorkFor(matches) {
-      return [...this.entities].some(([entity, entry]) => matches(entity) && (!!entry.token || !!entry.waiters.length));
-    }
-    forget(entity) {
-      this.entities.delete(entity);
-    }
-    seed(entity, id) {
-      if (!this.entities.has(entity))
-        this.entities.set(entity, { id, waiters: [] });
+      return [...this.entries.keys()].some(matches);
     }
     assertSettled() {
-      if ([...this.entities.values()].some((entry) => entry.token || entry.waiters.length))
-        throw identityFailure("仍有角色或聊天 UUID 初始化未完成，不能排空服务；请等待保存及 Worker 登记结束。", "unconfirmed");
+      if (this.entries.size)
+        throw identityFailure("仍有聊天身份准备未完成，请等待保存及登记结束。", "unconfirmed");
     }
-    acquire(entity, observed, owner) {
-      if (!entity || observed !== null && !isUuid(observed))
-        return Promise.reject(identityFailure("Worker 收到无效的角色或聊天目标名称或 UUID，未开始初始化；请重新取得目标并读回服务器 UUID。"));
-      observed = observed?.toLowerCase() ?? null;
-      let entry = this.entities.get(entity);
-      if (entry?.token) {
-        if (observed && observed !== entry.id)
-          return Promise.reject(identityFailure("读回的 UUID 与另一页面正在初始化的 UUID 不一致，未改写 UUID；请重新读回服务器结果。"));
-        return new Promise((resolve, reject) => entry.waiters.push({ resolve, reject }));
+    async acquire(entity, id, owner, prepare) {
+      const previous = this.entries.get(entity);
+      if (previous) {
+        if (previous.id !== id)
+          throw identityFailure("同名聊天的 integrity 已改变。");
+        return new Promise((resolve, reject) => previous.waiters.push({ resolve, reject }));
       }
-      if (!observed && entry && this.confirmed.has(entry.id))
-        return Promise.resolve({ identityId: entry.id });
-      if (observed) {
-        this.confirmed.add(observed);
-        this.entities.set(entity, { id: observed, waiters: [] });
-        return Promise.resolve({ identityId: observed });
-      }
-      entry ??= { id: uuidV7("string"), waiters: [] };
-      entry.token = uuidV7("string");
-      entry.owner = owner;
-      this.entities.set(entity, entry);
-      const candidate = entry, token = entry.token;
-      return this.beforeIssue(candidate.id, entity).then(() => {
-        this.beforeRelease(entity);
-        if (candidate.token !== token || candidate.owner !== owner)
-          throw identityFailure("UUID 凭据所属连接已断开，未开始保存酒馆身份。");
-        return { identityId: candidate.id, token };
-      }).catch((error) => {
-        if (candidate.token === token && candidate.owner === owner) {
-          this.settle(entity, token, false, owner);
-        }
+      const entry = { id, owner, token: uuidV7("string"), waiters: [] };
+      this.entries.set(entity, entry);
+      try {
+        entry.preparation = await prepare();
+        if (this.entries.get(entity) !== entry)
+          throw identityFailure("原聊天准备已失效。");
+        return { identityId: id, token: entry.token };
+      } catch (error) {
+        if (this.entries.get(entity) === entry)
+          this.finish(entity, entry.token, owner);
         throw error;
-      });
+      }
     }
-    pendingTicket(entity, token, owner) {
-      const entry = this.entities.get(entity);
+    pending(entity, token, owner) {
+      const entry = this.entries.get(entity);
       if (!entry || entry.token !== token || entry.owner !== owner)
-        throw identityFailure("Worker 拒绝 UUID 登记：初始化凭据已失效或属于另一连接；请重新读回服务器 UUID 并取得目标。");
-      return { identityId: entry.id };
+        throw identityFailure("聊天准备凭据已失效或属于另一连接。");
+      return entry;
     }
-    settle(entity, token, confirmed, owner) {
-      const result = this.pendingTicket(entity, token, owner);
-      const entry = this.entities.get(entity);
-      entry.token = undefined;
-      entry.owner = undefined;
-      if (confirmed) {
-        this.confirmed.add(entry.id);
-        for (const waiter of entry.waiters)
+    finish(entity, token, owner, result) {
+      const entry = this.pending(entity, token, owner);
+      this.entries.delete(entity);
+      for (const waiter of entry.waiters) {
+        if (result)
           waiter.resolve(result);
-      } else
-        for (const waiter of entry.waiters)
-          waiter.reject(identityFailure("另一页面未完成 UUID 保存及登记，无法确认服务器结果；请重新读回原 UUID 后再尝试。", "unconfirmed"));
-      entry.waiters = [];
-      return result;
+        else
+          waiter.reject(identityFailure("另一页面未完成聊天保存及登记，请重新读回原聊天。", "unconfirmed"));
+      }
     }
     disconnect(owner) {
-      for (const [entity, entry] of this.entities)
-        if (entry.owner === owner && entry.token)
-          this.settle(entity, entry.token, false, owner);
+      for (const [entity, entry] of this.entries)
+        if (entry.owner === owner)
+          this.finish(entity, entry.token, owner);
     }
   }
 
@@ -10598,75 +10833,88 @@
       ]);
       let coordinator = chatIdentities.get(domain);
       if (!coordinator) {
-        coordinator = new CharacterIdentities((id, entity) => entities.propose(binding, entity, id), (entity) => deletions.assertEntity(binding, entity, true));
+        coordinator = new CharacterIdentities;
         chatIdentities.set(domain, coordinator);
       }
       return coordinator;
     }
-    const deletionFailure = (error) => ["STALE_IDENTITY", "ENTITY_DELETE_PENDING", "ENTITY_DELETE_UNCONFIRMED"].includes(errorData(error).code);
-    function deletedIdentity() {
-      return new ServiceError({
-        code: "STALE_IDENTITY",
+    function conflict(entity, message) {
+      throw new ServiceError({
+        code: "IDENTITY_CONFLICT",
         resultKind: "identity",
-        message: "原角色或聊天已经收到删除通知，原身份 HTTP 已结束，但不会恢复这个引用。"
+        message: `${entity}：${message}，请扫描核对当前存储。`
       });
     }
-    async function finishIdentityAcquisition(binding, entity, chat, ticket, coordinator, owner) {
-      try {
-        const generation = await entities.generation(binding, entity, chat);
-        deletions.assertEntity(binding, entity, chat);
-        if (ticket.token)
-          coordinator.pendingTicket(entity, ticket.token, owner);
-        return { ...ticket, generation, referenceId: (await entities.credential(binding, entity, chat)).referenceId };
-      } catch (error) {
-        if (ticket.token) {
-          let current = false;
-          try {
-            coordinator.pendingTicket(entity, ticket.token, owner);
-            current = true;
-          } catch {}
-          if (current) {
-            coordinator.settle(entity, ticket.token, false, owner);
-          }
-        }
-        throw error;
-      }
+    async function legacyExists(parent, legacy) {
+      if (!legacy)
+        return false;
+      const facts = await storage.chatFacts({ ...parent, scope: "chat", chatDbId: legacy });
+      return facts.file || facts.committed || !!(facts.record && facts.record.state !== "never");
     }
-    async function settleIdentity(binding, entity, token, confirmed, chat, coordinator, owner) {
-      if (!confirmed) {
-        const ticket = coordinator.settle(entity, token, false, owner);
-        if (chat)
-          await entities.verify(binding, true);
-        await deletions.verify(binding, entity, chat);
-        return { ...ticket, ...await entities.credential(binding, entity, chat) };
+    async function locate(parent, entity, id, legacy) {
+      const expected = await entities.chatReference(parent, entity, id);
+      const source = {
+        ...parent,
+        scope: "chat",
+        chatEntity: entity,
+        integrity: id,
+        chatDbId: expected?.id ?? id,
+        chatIdentityGeneration: expected?.generation,
+        chatReferenceId: expected?.referenceId
+      };
+      if (expected) {
+        if (expected.id !== id && expected.id !== legacy)
+          conflict(entity, "文件与原聊天登记不符");
+        await entities.verify(source, false, true);
+        return { expected, source, existing: true };
       }
-      try {
-        if (chat)
-          await entities.verify(binding, true);
-        await deletions.verify(binding, entity, chat);
-        deletions.assertEntity(binding, entity, chat);
-      } catch (error) {
-        if (!deletionFailure(error))
-          throw error;
-        coordinator.settle(entity, token, false, owner);
-        throw deletedIdentity();
+      const facts = await storage.chatFacts(source, true);
+      if (facts.record?.state === "creating" || facts.record?.state === "ready" && !facts.file || facts.record?.state === "never" && facts.file)
+        conflict(entity, "聊天库创建状态无法确认");
+      if (!facts.file && legacy !== id && await legacyExists(parent, legacy))
+        conflict(entity, "旧聊天库存在但没有可确认的登记");
+      return { expected, source, existing: facts.file };
+    }
+    async function prepare(parent, entity, id, legacy, pendingSave = false) {
+      const { expected, source, existing } = await locate(parent, entity, id, legacy);
+      if (expected && expected.id !== id) {
+        const facts = await storage.chatFacts({ ...source, chatDbId: id });
+        if (facts.record || facts.live || facts.file)
+          conflict(entity, "迁移目标已存在或尚未确认，保留两份数据");
+        if (pendingSave)
+          return { identityId: id, expected, mode: "awaiting-save", source };
+        const copied = await storage.copyChat(source, id);
+        return { identityId: id, expected, mode: copied ? "copied" : "empty" };
       }
-      const ticket = coordinator.pendingTicket(entity, token, owner);
-      try {
-        await entities.confirm(binding, entity, ticket.identityId, chat);
-        deletions.assertEntity(binding, entity, chat);
-      } catch (error) {
-        if (!deletionFailure(error))
-          throw error;
-        coordinator.settle(entity, token, false, owner);
-        throw deletedIdentity();
+      return { identityId: id, expected, mode: expected ? "confirmed" : existing ? "existing" : "empty" };
+    }
+    async function fork(request) {
+      const { binding: b, targetEntity: entity } = request;
+      await entities.verify(b, false, true);
+      deletions.assertBinding(b);
+      if (request.type === "chat-fork-confirm") {
+        const id = request.chatDbId;
+        if (id !== null && !isUuid(id))
+          return invalidRequest();
+        const next = await entities.publishChat(b, entity, id, request.expected, !id ? "unlink" : request.copied ? "copied" : "empty");
+        if (next)
+          deletions.rememberChat(b, next, id);
+        return {};
       }
-      coordinator.settle(entity, token, true, owner);
-      return { ...ticket, ...await entities.credential(binding, entity, chat) };
+      const { source } = await locate(b, request.sourceEntity, request.sourceId, request.sourceLegacy);
+      const expected = await entities.chatReference(b, entity, request.targetId);
+      if (expected && request.previous && expected.id !== request.previous.integrity && expected.id !== request.previous.legacy)
+        conflict(entity, "检查点原文件与登记不符");
+      const facts = await storage.chatFacts({ ...b, scope: "chat", chatDbId: request.targetId });
+      if (facts.record || facts.file || facts.live)
+        conflict(entity, "副本目标已有数据");
+      const copied = !!await storage.copyChat(source, request.targetId, request.fids);
+      const register = copied || await legacyExists(b, request.inherited);
+      return { expected, copied, chatDbId: register ? request.targetId : null };
     }
     async function restore(request) {
       const b = request.binding;
-      if (!b || !isUuid(b.charDbId) || !["char", "chat"].includes(b.scope ?? "") || (b.scope === "char" ? b.chatDbId !== undefined : !isUuid(b.chatDbId)) || b.scope === "char" && !Number.isSafeInteger(request.generation) || typeof request.entity !== "string")
+      if (!b || !isUuid(b.charDbId) || !["char", "chat"].includes(b.scope ?? "") || (b.scope === "char" ? b.chatDbId !== undefined : !isUuid(b.chatDbId)) || !Number.isSafeInteger(request.generation) || typeof request.entity !== "string")
         return invalidRequest();
       await storage.validateIdentityBinding(b);
       if (request.readOnly)
@@ -10679,8 +10927,6 @@
         await entities.verify({ ...b, scope: "char", chatDbId: undefined }, false, request.readOnly);
       const id = b.scope === "chat" ? b.chatDbId : b.charDbId;
       const generation = request.readOnly ? await entities.confirmReadOnly(b, request.entity, id, b.scope === "chat") : await entities.confirm(b, request.entity, id, b.scope === "chat", request.generation);
-      if (!request.readOnly)
-        await storage.registerObserved(b);
       if (request.generation !== undefined && request.generation !== generation)
         throw new ServiceError({ code: "STALE_IDENTITY", resultKind: "identity", message: "恢复的文件引用代次已失效。" });
       return {
@@ -10691,30 +10937,72 @@
       };
     }
     async function chat(request, port) {
-      const b = request.binding;
-      if (!b || b.scope !== "char" || !isUuid(b.charDbId) || b.chatDbId !== undefined || typeof request.entity !== "string" || !request.entity)
+      const { binding: b, entity } = request;
+      if (!b || b.scope !== "char" || !isUuid(b.charDbId) || b.chatDbId !== undefined || !entity || JSON.parse(entity)[0] !== b.characterEntity)
         return invalidRequest();
-      await storage.validateIdentityBinding(b);
-      const coordinator = chats(b, request.entity);
-      if (request.type === "chat-identity-acquire") {
-        await entities.verify(b);
-        await deletions.verify(b, request.entity, true);
-        renames.assertEntity(b, request.entity);
-        renames.assertEntity(b, b.characterEntity);
-        if (request.observedId) {
-          await entities.confirm(b, request.entity, request.observedId, true);
-          await storage.registerObserved({ ...b, scope: "chat", chatDbId: request.observedId });
-        } else {
-          const candidate = await entities.candidate(b, request.entity);
-          if (candidate)
-            coordinator.seed(request.entity, candidate);
-        }
-        const ticket = await coordinator.acquire(request.entity, request.observedId, port);
-        return finishIdentityAcquisition(b, request.entity, true, ticket, coordinator, port);
+      const coordinator = chats(b, entity);
+      if (request.type === "chat-identity-settle" && !request.confirmed) {
+        coordinator.finish(entity, request.token, port);
+        return;
       }
-      if (typeof request.token !== "string" || typeof request.confirmed !== "boolean")
-        return invalidRequest();
-      return settleIdentity(b, request.entity, request.token, request.confirmed, true, coordinator, port);
+      const viewer = request.type === "chat-identity-acquire" && !!request.viewer;
+      await entities.verify(b, false, viewer);
+      if (viewer)
+        deletions.assertBinding(b);
+      else
+        await deletions.verify(b, entity, true);
+      renames.assertEntity(b, entity);
+      if (request.type === "chat-identity-acquire") {
+        const id = request.observedId;
+        if (!isUuid(id) || request.legacy !== undefined && !isUuid(request.legacy))
+          return invalidRequest();
+        if (request.read) {
+          const { expected, existing } = await locate(b, entity, id, request.legacy);
+          if (request.pendingSave && (!expected || expected.id !== request.legacy || expected.id === id))
+            return null;
+          if (!expected && (!existing || viewer))
+            return null;
+          const ref = expected ?? await entities.publishChat(b, entity, id, null, "existing");
+          if (!ref?.id)
+            return null;
+          deletions.rememberChat(b, ref, id);
+          return { identityId: ref.id, generation: ref.generation, referenceId: ref.referenceId };
+        }
+        const ticket = await coordinator.acquire(entity, id, port, () => prepare(b, entity, id, request.legacy, request.pendingSave));
+        if (!request.pendingSave && ticket.token) {
+          const pending = coordinator.pending(entity, ticket.token, port).preparation;
+          if (pending.mode === "confirmed") {
+            const ref = pending.expected;
+            const result = { identityId: id, generation: ref.generation, referenceId: ref.referenceId };
+            deletions.rememberChat(b, ref, id);
+            coordinator.finish(entity, ticket.token, port, result);
+            return result;
+          }
+        }
+        return ticket;
+      }
+      const pending = coordinator.pending(entity, request.token, port).preparation;
+      if (pending.mode === "awaiting-save") {
+        const source = pending.source;
+        await entities.verify(source, false, true);
+        const copied = await storage.copyChat(source, pending.identityId);
+        pending.mode = copied ? "copied" : "empty";
+        if (copied)
+          return { identityId: pending.identityId, token: request.token };
+      }
+      const { expected, mode, identityId } = pending;
+      const ref = mode === "confirmed" ? await entities.chatReference(b, entity, identityId) : await entities.publishChat(b, entity, identityId, expected, mode);
+      if (!ref || ref.id !== identityId || mode === "confirmed" && (ref.referenceId !== expected?.referenceId || ref.generation !== expected?.generation))
+        conflict(entity, "准备期间聊天登记已改变");
+      deletions.rememberChat(b, ref, identityId);
+      const result = {
+        identityId,
+        generation: ref.generation,
+        referenceId: ref.referenceId,
+        ...mode === "copied" ? { migratedFrom: expected.id } : {}
+      };
+      coordinator.finish(entity, request.token, port, result);
+      return result;
     }
     async function role(request) {
       const b = request.binding;
@@ -10738,7 +11026,7 @@
       deletions.assertEntity(b, request.entity);
       return role ? { identityId: role.id, generation: role.generation, referenceId: role.referenceId } : null;
     }
-    return { restore, chat, role };
+    return { restore, chat, role, fork };
   }
 
   // src/worker/runtime.ts
@@ -10851,7 +11139,7 @@
           }
         })());
       });
-      const cleanup = request.scope === "chat" ? [request.chatDbId, request.expectedChat?.id].filter(Boolean).some((chatDbId) => storage.cleanupWaiting?.(binding, { scope: "chat", charDbId: request.charDbId, chatDbId })) : storage.cleanupWaiting?.(binding, { scope: "char", charDbId: request.charDbId });
+      const cleanup = request.scope === "chat" ? [request.chatDbId, request.expectedChat?.id, request.legacySource].filter(Boolean).some((chatDbId) => storage.cleanupWaiting?.(binding, { scope: "chat", charDbId: request.charDbId, chatDbId })) : storage.cleanupWaiting?.(binding, { scope: "char", charDbId: request.charDbId });
       if (busy || cleanup)
         throw new ServiceError({
           code: "RESULT_UNCONFIRMED",
@@ -10860,15 +11148,6 @@
         });
     };
     storage.invalidateScanReference = (binding, record) => entities.forgetReference(binding, record.referenceId, record.scope === "chat");
-    storage.scanRepairCompleted = (binding, request) => {
-      if (request.scope !== "chat")
-        return;
-      for (const [key, coordinator] of chatIdentities) {
-        const domain = JSON.parse(key);
-        if (domain[0] === binding.storageId && domain[1] === binding.configGeneration)
-          coordinator.forget(JSON.stringify([request.avatar, request.file]));
-      }
-    };
     const idleTimer = setInterval(() => {
       storage.releaseIdle();
     }, 30000);
@@ -11013,36 +11292,27 @@
       }
       if (request.type === "identity-restore")
         return identity.restore(request);
-      if (request.type === "chat-fork-prepare" || request.type === "chat-fork-confirm") {
-        const b = request.binding;
-        if (b.scope !== "chat" || !isUuid(b.chatDbId) || !isUuid(request.chatDbId) || !chatCoordinate(request.targetEntity) || request.targetEntity === b.chatEntity || JSON.parse(request.targetEntity)[0] !== b.characterEntity)
+      if (request.type === "chat-fork-unconfirmed") {
+        if (!chatCoordinate(request.targetEntity))
           return invalidRequest();
-        await entities.verify(b);
-        deletions.assertBinding(b);
-        const parent = {
-          ...b,
-          scope: "char",
-          chatDbId: undefined,
-          chatEntity: undefined,
-          chatIdentityGeneration: undefined,
-          chatReferenceId: undefined
-        };
-        if (request.type === "chat-fork-prepare") {
-          if (!Array.isArray(request.fids) || request.fids.some((fid) => !(fid instanceof Uint8Array) || fid.length !== 16))
-            return invalidRequest();
-          if (request.replacing === true)
-            await storage.registerGenerated({ ...parent, scope: "chat", chatDbId: request.chatDbId });
-          else
-            await entities.propose(parent, request.targetEntity, request.chatDbId);
-          await storage.copyChat(b, request.chatDbId, request.fids);
-        } else if (request.replacement) {
-          if (request.replacement.expectedId !== null && !isUuid(request.replacement.expectedId))
-            return invalidRequest();
-          await entities.replaceChat(parent, request.targetEntity, request.chatDbId, request.replacement.expectedId);
-        } else
-          await entities.confirm(parent, request.targetEntity, request.chatDbId, true);
-        return {};
+        return deletions.forgetChat(request.binding, request.targetEntity);
       }
+      if (request.type === "chat-fork-prepare" || request.type === "chat-fork-confirm") {
+        const parent = request.binding;
+        const target = request.targetEntity;
+        if (parent.scope !== "char" || !isUuid(parent.charDbId) || !chatCoordinate(target) || JSON.parse(target)[0] !== parent.characterEntity)
+          return invalidRequest();
+        deletions.assertBinding(parent);
+        if (request.type === "chat-fork-prepare") {
+          if (!chatCoordinate(request.sourceEntity) || request.sourceEntity === target || JSON.parse(request.sourceEntity)[0] !== parent.characterEntity || !isUuid(request.sourceId) || !Array.isArray(request.fids) || request.fids.some((fid) => !(fid instanceof Uint8Array) || fid.length !== 16))
+            return invalidRequest();
+          if (!isUuid(request.targetId) || request.targetId === request.sourceId || [request.inherited, request.sourceLegacy].some((id) => id !== undefined && !isUuid(id)))
+            return invalidRequest();
+        }
+        return identity.fork(request);
+      }
+      if (request.type === "chat-coordinate")
+        return entities.currentChat(request.binding);
       if (request.type === "chat-identity-acquire" || request.type === "chat-identity-settle")
         return identity.chat(request, port);
       if (request.type === "identity-acquire" || request.type === "identity-lookup")
@@ -11066,10 +11336,12 @@
       if (request.type === "scan-remove-entry")
         return storage.removeScanEntry(request.binding, request.request);
       if (request.type === "scan-remove-target")
-        return storage.removeScanTarget(request.binding, request.target, request.expectedFile, request.expectedFileFormat);
+        return storage.removeScanTarget(request.binding, request.target, request.expectedFile, request.expectedFileFormat, request);
       try {
         if ("binding" in request && request.binding) {
           deletions.assertBinding(request.binding);
+          if (isWriteAction(request) && request.binding.scope === "chat" && request.binding.integrity !== request.binding.chatDbId)
+            throw new ServiceError({ code: "STALE_IDENTITY", message: "旧聊天库只允许读取，请重新取得可写代理。" });
           await entities.verify(request.binding, false, request.type === "viewer");
         }
       } catch (error) {
@@ -11229,7 +11501,7 @@
   }
 
   // src/worker/dedicated-entry.ts
-  var runtime = createWorkerRuntime({ engine: loadWorkerSqlJs(), saveDebounceMs: 100, exit: () => self.close() });
+  var runtime = createWorkerRuntime({ engine: loadWorkerSqlJs(), saveDebounceMs: 200, exit: () => self.close() });
   self.onmessage = (event) => {
     if (event.data?.type === "connect" && event.data.port instanceof MessagePort)
       runtime.connectPort(event.data.port);

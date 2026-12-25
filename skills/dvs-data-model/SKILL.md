@@ -5,7 +5,7 @@ description: 为 DVS 卡片新增数据表，或修改字段、业务键和表�
 
 # 修改 DVS 数据结构
 
-先检查现有 DDL、各开场白 INIT、`dvsTableOptions`（含兼容的 `uniqueKeys`）和受影响的世界书、回调及查询。新增表读[新增数据表](references/data-model-guide.md#新增数据表)，其他结构变化读[修改字段或业务键](references/data-model-guide.md#修改字段或业务键)。
+先检查现有 DDL、各开场白 INIT、`dvsTableOptions` 和旧卡可能另列的 `uniqueKeys`和受影响的世界书、回调及查询。新增表读[新增数据表](references/data-model-guide.md#新增数据表)，其他结构变化读[修改字段或业务键](references/data-model-guide.md#修改字段或业务键)。
 
 ## 实施
 
@@ -18,10 +18,12 @@ description: 为 DVS 卡片新增数据表，或修改字段、业务键和表�
 
 需要由脚本管理、退出默认变量更新的表时，按[内部表](../dvs-docs/references/dvs-api.md#内部表)章节选择 `internal`，同时核对声明位置、DDL／INIT 标签，以及宏、state 和 EJS 入口。该章给出普通表、角色卡内部表与扩展内部表的完整对照。
 
+例如给[青禾书店的物品加备注](../dvs-docs/references/dvs-author-guide.md#角色卡升级)，沿用名称键，明确旧行默认值。把旧普通表的声明等价换成 `dvsTableOptions`，键、可见性和历史范围都不变时，无需为此增加迁移。回看旧回复必须还原的字段保留历史，无版本表只读当前结果。
+
 ## 检查与交付
 
 用隔离数据分别检查新聊天建表与初值、已有数据迁移及历史关联。核对迁移前后的业务值和键，说明有意改变的内容。交付迁移 SQL、受影响的源文件和检查结果；真实聊天执行另按用户授权，不把 SQL 内存检查称为完成酒馆升级。
 
-需要完整接口或本场景以外的规则时，使用 `dvs-docs`，按问题查对应章节，不必通读全部手册。安装时保留配套资料包，见各包 `source.json` 的 `requires`。
+按 `source.json` 的 `requires` 同级安装配套资料包和它们的依赖。
 
 来源见 `source.json`，署名与许可见 [NOTICE](NOTICE.md) 和 [LICENSE](LICENSE)。

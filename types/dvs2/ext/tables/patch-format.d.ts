@@ -1,4 +1,3 @@
-/** DVS 补丁只描述业务值；本模块不读取数据库或推断作者字段。 */
 export type JsonValue = null | boolean | number | string | JsonValue[] | {
     [key: string]: JsonValue;
 };
@@ -116,6 +115,13 @@ export declare const PATCH_SCHEMA: {
     required: string[];
     additionalProperties: boolean;
 };
+export declare function patchTarget(value: {
+    table?: unknown;
+    keys?: unknown;
+    field?: unknown;
+}): string;
+/** 只补模型回包中供展示的字段。保存及复用胶囊仍使用完整补丁。 */
+export declare function readModelPatch(value: unknown): VariablePatch;
 export declare function validatePatch(value: unknown): VariablePatch;
 /** text 只解开包裹，不修复 JSON；字符串、数组内的对象不作候选。 */
 export declare function parsePatchData(content: string, format?: 'text' | 'json_object' | 'json_schema'): unknown;

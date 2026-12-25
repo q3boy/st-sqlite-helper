@@ -1,0 +1,3 @@
+paths:
+  - { id: to-boat, target: board, inputs: [{ source: arrive, results: [放行] }] }
+  - { id: to-road, target: walk, inputs: [{ source: arrive, results: [停航] }] }

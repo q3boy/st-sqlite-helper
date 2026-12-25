@@ -1,10 +1,12 @@
 import type { Action, StorageBinding, StorageStatus, SqlCommand } from '../protocol';
 import type { SqlBinds } from '../core/binds';
 import type { MutationResult, QueryResult } from '../core/database';
-export declare const SERVICE_API_VERSION = 30;
+export declare const SERVICE_API_VERSION = 31;
 /** Internal transport, never published as the business API. */
 export interface CapturedTargetPort {
     execute(action: Action, debounceMs?: number | 'default'): Promise<unknown>;
+    /** The SDK hands over its private captureAction result and never modifies it again. */
+    executeCaptured(action: Action, debounceMs?: number | 'default'): Promise<unknown>;
 }
 export interface DatabasePort {
     readonly binding: StorageBinding;

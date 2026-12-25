@@ -27,6 +27,8 @@ export interface MaintenancePlan {
     /** Concrete content the operation cannot preserve. Empty means no known loss. */
     loss: string[];
     file: 'present' | 'missing' | 'unknown';
+    /** Exact database paths captured before a destructive change, including alternate formats. */
+    physicalFiles?: string[];
     scopedRepair?: ScopedRepairPlan;
     diagnostics?: Array<{
         object: string;
@@ -46,6 +48,7 @@ export type DatabaseMaintenanceResult = {
     status: 'prepared';
     plan: MaintenancePlan;
     file?: ScanFileBytes;
+    files?: ScanFileBytes[];
     digest?: string;
 } | {
     status: 'repaired' | 'reset' | 'skipped' | 'blocked' | 'partial';
@@ -53,7 +56,7 @@ export type DatabaseMaintenanceResult = {
     requiresRescan: true;
     message?: string;
 };
-/** Explicitly starts a new association while preserving every old database file. */
+/** Explicitly starts using a confirmed native identity while preserving old database files. */
 export interface IdentityRestartPlan {
     kind: 'restart' | 'blocked';
     scope: 'chat' | 'role';

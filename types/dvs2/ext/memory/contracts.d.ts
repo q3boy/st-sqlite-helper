@@ -2,6 +2,7 @@ export interface MemoryConfig {
     记忆模式: '完整' | '精选';
     时间地点要求: boolean;
     写作要求: string;
+    预筛选: boolean;
     模型配置: string;
     楼层记忆: {
         短总结字数: number;
@@ -64,6 +65,7 @@ export interface L1FloorDigest {
     楼号: number;
     短总结: string;
     详细摘要: string;
+    本楼整理成功?: boolean;
 }
 export interface L2StageSummary {
     起始楼: number;
@@ -100,6 +102,8 @@ export interface ItemMemory {
     状态: string;
     数量: string;
 }
+export declare const itemMemoryFields: readonly ['描述', '状态', '数量'];
+export type ItemMemoryUpdate = Partial<Omit<ItemMemory, '名称'>>;
 export interface PlotClue {
     名称: string;
     状态: '待触发' | '已触发' | '已完结';
@@ -111,7 +115,7 @@ export interface MemoryUpdateResult {
     地点记忆: Record<string, EntityMemoryUpdate>;
     角色档案?: Record<string, string>;
     地点档案?: Record<string, string>;
-    物品?: Record<string, Omit<ItemMemory, '名称'>>;
+    物品?: Record<string, ItemMemoryUpdate>;
     剧情线索?: Record<string, Omit<PlotClue, '名称'>>;
 }
 export interface MemoryCompressionResult {

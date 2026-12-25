@@ -2,12 +2,14 @@
 
 ## 接入现成扩展
 
-假设拿到一个导出 `journal` 的模块和两个 SQL 条目，要把它接进一张已经使用 DVS 的卡：
+假设拿到一个导出 `journal` 的模块和一个开场初值条目，要把它接进一张已经使用 DVS 的卡：
 
 1. 在卡片现有的注册脚本中导入 `journal`，把它追加到原来那次 `DVS.register` 的 `extensions` 数组。已有其他扩展时一起保留。按卡片原有方式打包，让发给玩家的角色脚本包含模块或能从实际导入地址加载它。单文件卡可以在同一脚本里定义并注册 `journal`。完整接线见[随卡注册作者扩展](author-extension-api.md)。
-2. 把配套的 `[DVS:DDL:journal]v1.0.0` 和 `[DVS:初始化:journal]welcome_0` 加入角色绑定的世界书，保留卡片原有的角色卡组 DDL。扩展对象已通过 `dvsTableOptions` 声明内部表、业务键与版本模式。示例的初值对应第一个开场白，卡里使用其他开场白时按需调整初始化条目。
+2. 示例模块已在 `migrations` 建表，同版不再加世界书 DDL。只把 `[DVS:初始化:journal]welcome_0` 加入角色绑定的世界书，保留卡片原有的角色卡组 DDL。扩展对象已通过 `dvsTableOptions` 声明内部表、业务键与版本模式。示例的初值对应第一个开场白，卡里使用其他开场白时按需调整初始化条目。
 3. 本卡的作者扩展随注册固定启用。扩展若提供可调参数，按它的说明用 `DVS.getConfig(key)`、`DVS.setConfig(key, values)` 读取或修改。卡片依赖内置功能时，在主注册中用 `requiredBuiltins` 固定启用，例如日志依赖变量功能可声明 `requiredBuiltins: ['tables']`。不使用某个可排除内置功能时配置 `disabledBuiltins`，是否另做同类功能由卡作者决定。[字段范围与面板显示规则](author-extension-api.md#配置与模板)
 4. 用第一个开场白新建聊天，启用卡片脚本和变量功能。对指南中的 `journal`，正文世界书里的 `[[DVS_EXT:journal:entry:welcome]]` 应在请求中展开为“今天抵达青禾书店。”。第一次 AI 回复完成后，展开该楼胶囊可看到本次写入的日志。
+
+旧聊天只执行迁移，不会补跑 INIT，因此没有 `welcome`。用下一条已完成的回复核对新日志。若拿到的扩展只提供世界书 DDL，给旧聊天加表时由迁移自己建索引。两种来源在同一版内写入关联都要先建索引，见[迁移与初值](author-extension-api.md)。
 
 ## 开发日志扩展
 

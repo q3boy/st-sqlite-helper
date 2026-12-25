@@ -1,0 +1,8 @@
+title: 抵达渡口
+body: 玩家询问今日能否过河，船夫根据水情答复可以登船或今日停航。
+role: { kind: opening }
+completionMode: multi
+finish: ''
+outcomes:
+  - { name: 放行, check: 'llm("船夫最终答复是准许登船？")' }
+  - { name: 停航, check: 'llm("船夫最终答复是今日停航？")' }

@@ -1,3 +1,4 @@
+import type { StoryPromptTime } from './ext/story/interaction-contracts';
 import type { ExtensionKey, DvsScriptConfig } from './contracts';
 import type { JSONSchema7 } from '../vendor/json-schema';
 import type { Component, Ref, ShallowRef } from '../vendor/vue';
@@ -11,14 +12,20 @@ import type { RequestSnapshot } from './config';
 import type { VariablePatch } from './ext/tables/patch-format';
 import type { TableSchema } from './ext/tables/schema';
 import type { DvsFloorData } from './ext/tables/contracts';
-import type { DvsPreNarrativeComponent } from './ext/pre_narr_ui/contracts';
-export type StageName = 'collect' | 'userReq' | 'userResp' | 'aiReq' | 'aiResp';
+import type { DvsPreNarrativeComponent, DvsPreNarrativeRegistration } from './ext/pre_narr_ui/contracts';
+/** 注册时已将剧情组件分到 storyComponents。 */
+export type RegisteredCard = Omit<DvsRegistration, 'preNarrativeUi'> & {
+    preNarrativeUi?: readonly DvsPreNarrativeRegistration[];
+};
+export type StageName = 'collect' | 'preReq' | 'preResp' | 'userReq' | 'userResp' | 'aiReq' | 'aiResp';
 export type CoreStep = StageName;
-export type PluginStep = 'collect.pre' | 'collect.post' | 'userReq.pre' | 'userResp.post' | 'aiReq.pre' | 'aiResp.post';
+export type PluginStep = 'collect.pre' | 'collect.post' | 'preReq.pre' | 'preResp.post' | 'userReq.pre' | 'userResp.post' | 'aiReq.pre' | 'aiResp.post';
 export type ReservedStep = 'userReq.post' | 'aiReq.post' | 'userResp.pre' | 'aiResp.pre';
 export type Step = CoreStep | PluginStep | ReservedStep;
 export interface StageSteps {
     collect: 'collect.pre' | 'collect' | 'collect.post';
+    preReq: 'preReq.pre' | 'preReq';
+    preResp: 'preResp' | 'preResp.post';
     userReq: 'userReq.pre' | 'userReq';
     userResp: 'userResp' | 'userResp.post';
     aiReq: 'aiReq.pre' | 'aiReq';
@@ -80,13 +87,15 @@ export interface ExtensionDefinition {
 export interface ExtensionControllerDefinition {
     readonly dependencies?: ExtensionDependencies;
     readonly allowFailure?: boolean | readonly PluginStep[];
-    summarize?(type: CapsuleKind, data: ReadonlyJsonValue): JsonValue | undefined;
+    summarize?(type: CapsuleKind, data: ReadonlyJsonValue, task?: ModelTask): JsonValue | undefined;
     new (helper: ExtensionHelper): Extension;
 }
 export interface Extension {
     readonly helper?: ExtensionHelper;
     collectPre?(ctx: StageContext<'collect'>): MaybePromise<void>;
     collectPost?(ctx: StageContext<'collect'>, task: UserTaskAvailability): MaybePromise<void>;
+    preReqPre?(ctx: StageContext<'preReq'>, request: PreRequestDraft): MaybePromise<void>;
+    preRespPost?(ctx: StageContext<'preResp'>, data: unknown): MaybePromise<void>;
     userReqPre?(ctx: StageContext<'userReq'>, request: ModelRequestDraft): MaybePromise<void>;
     userRespPost?(ctx: StageContext<'userResp'>, data: unknown): MaybePromise<void>;
     aiReqPre?(ctx: StageContext<'aiReq'>, request: ModelRequestDraft): MaybePromise<void>;
@@ -178,12 +187,17 @@ export type CommittedTablesPayload = Omit<SourceTablesPayload, 'state' | 'tables
     tables: DvsTables;
 };
 export type TablesPayload<S extends StageName> = S extends 'aiResp' ? SourceTablesPayload | CommittedTablesPayload : SourceTablesPayload;
+export type { StoryPromptTime } from './ext/story/interaction-contracts';
 export interface StagePayload<S extends StageName = StageName> {
     tables?: TablesPayload<S> & {
         internal(key: string): TablesPayload<S>;
     };
     lb_opt?: LorebookOptimizePayload;
     tables_opt?: TablesOptimizePayload;
+    story?: {
+        plannedTurnEnd?: Readonly<StoryPromptTime>;
+        settledTurnEnd?: Readonly<StoryPromptTime>;
+    };
 }
 export type TableBusinessKey = Record<string, string | number | null>;
 export type TablesOptimizePayload = Record<string, Record<string, TableBusinessKey[]>>;
@@ -199,6 +213,7 @@ export interface NarrativePrompt {
 }
 export interface ModelTask {
     order?: number;
+    allowMissingResult?: boolean;
     instruct: string;
     cot?: string;
     insist?: string;
@@ -210,9 +225,29 @@ export interface ModelTask {
 export interface ModelRequestDraft {
     data?: string;
     task?: ModelTask;
+    abridged?: boolean;
 }
-export type RequestStage = 'userReq' | 'aiReq';
-export type TaskMap = Partial<Record<ExtensionKey, ModelTask>>;
+export interface PreRequestDraft extends ModelRequestDraft {
+    readonly tasks: Readonly<TaskMap>;
+    /** 只有组合请求才需要展开的共用资料。 */
+    sharedData?(): string;
+    standalone?: {
+        name: string;
+        schema: JSONSchema7;
+        messages(history: readonly ModelMessage[]): readonly ModelMessage[];
+    };
+    onPrepared?(messages: readonly ModelMessage[], standalone: boolean): void;
+}
+export type RequestStage = import('./model-config-contracts').ModelRequestStage;
+export interface RequestTask extends ModelTask {
+    cacheLayout?: {
+        structure: string;
+        instruct: string;
+        data: string;
+        insist: string;
+    };
+}
+export type TaskMap = Partial<Record<ExtensionKey, RequestTask>>;
 export type CapsuleData = JsonValue;
 export type ReadonlyJsonValue = null | string | number | boolean | readonly ReadonlyJsonValue[] | {
     readonly [key: string]: ReadonlyJsonValue;
@@ -223,11 +258,23 @@ export interface UserTaskAvailability {
     reusable: boolean;
     reuseError?: unknown;
 }
+interface StageRequest {
+    readonly tasks: TaskMap;
+    readonly data: Partial<Record<ExtensionKey, string>>;
+    prepared?: PreparedModelRequest;
+    modelData?: Readonly<Record<ExtensionKey, unknown>>;
+}
 export interface StageExchange {
     readonly userTasks: Record<ExtensionKey, UserTaskAvailability>;
-    readonly tasks: Record<RequestStage, TaskMap>;
-    readonly data: Record<RequestStage, Partial<Record<ExtensionKey, string>>>;
-    modelData?: Readonly<Record<ExtensionKey, unknown>>;
+    readonly requests: {
+        preReq: StageRequest & {
+            readonly preRequests: Record<ExtensionKey, PreRequestDraft>;
+        };
+        userReq: StageRequest & {
+            abridged?: boolean;
+        };
+        aiReq: StageRequest;
+    };
     readonly capsules: {
         user: CapsuleRecords;
         ai: CapsuleRecords;
@@ -236,6 +283,10 @@ export interface StageExchange {
     macros?: Record<string, Record<string, import('./author-templates').DvsMacro>>;
 }
 export interface PreparedModelRequest {
+    readonly standalone?: {
+        key: string;
+        name: string;
+    };
     readonly tasks: TaskMap;
     readonly messages: readonly ModelMessage[];
     readonly schema: JSONSchema7;
@@ -260,8 +311,6 @@ export interface TurnRuntime {
     readonly payload: StagePayload;
     readonly narrativePrompt: NarrativePrompt;
     readonly exchange: StageExchange;
-    readonly prepared: Partial<Record<RequestStage, PreparedModelRequest>>;
-    readonly capsuleBase: Partial<Record<RequestStage, CapsuleRecords>>;
 }
 export interface ExtensionHelper {
     llm(type: 'pre' | 'post', messages: readonly ModelMessage[], signal?: AbortSignal, configId?: string): Promise<string>;
@@ -276,10 +325,15 @@ export interface StageHelper {
     readonly char: BusinessDatabaseHandle;
     readonly chat: BusinessDatabaseHandle;
     readonly sql: DvsHelperPort;
-    readonly registration: Readonly<DvsRegistration>;
+    readonly registration: Readonly<RegisteredCard>;
     readonly signal: AbortSignal;
     assertCurrent(): void;
-    readLorebook(): Promise<LorebookEntry[]>;
+    readLorebook(purposes?: readonly import('./lorebook-tags').PromptPurpose[], shared?: ReadonlyMap<string, LorebookEntry>): Promise<LorebookEntry[]>;
+    /** 内置扩展在收集完成后可查询两次输入请求实际保留的 AI 原文楼号。 */
+    inputHistoryFloors?(): Promise<{
+        preReq: number[];
+        userReq: number[];
+    }>;
     /** Internal prompt preparation; request.data supplied by authors is already final. */
     expandAuthorMacros?(text: string): string;
 }
@@ -314,6 +368,7 @@ export interface LorebookOptimizeCapsule {
 export type TablesCapsule = VariablePatch;
 export type LorebookRequest = 'narrative' | 'user' | 'ai';
 export interface LorebookTags {
+    storyQuestions?: 'only' | 'exclude';
     owner?: string;
     metadata?: 'ddl' | 'init' | 'version';
     stages: readonly LorebookRequest[];
@@ -431,7 +486,7 @@ export interface TablesReadContext extends DisplayDatabases {
     readonly internalSchemas?: InternalSchemas;
     readonly target: DisplayTarget;
     readonly versionid?: string;
-    readonly registration: Readonly<DvsRegistration>;
+    readonly registration: Readonly<RegisteredCard>;
     readonly schemas: Readonly<Record<string, TableSchema>>;
     readonly signal: AbortSignal;
     assertCurrent(): void;

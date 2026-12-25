@@ -2,7 +2,7 @@ import { type ServiceErrorData } from './core/errors';
 import type { SqlValue } from './vendor/sqljs';
 import type { SqlBinds, SerializedSqlBinds } from './core/binds';
 import type { ChatStorageOptions } from './chat-storage-settings';
-export declare const PROTOCOL_VERSION = 27;
+export declare const PROTOCOL_VERSION = 29;
 export declare const BUILD_ID: string;
 export interface HelloInfo extends StorageInfo {
     protocolVersion: number;
@@ -45,6 +45,7 @@ export interface StorageBinding {
     chatReferenceId?: number;
     identityGeneration?: number;
     chatIdentityGeneration?: number;
+    integrity?: string;
     entityRevision?: number;
 }
 export declare const isUuid: (value: unknown) => value is string;
@@ -52,6 +53,7 @@ export declare const bindingKey: (b: StorageBinding) => string;
 export declare const identityBindingKey: (b: StorageBinding) => string;
 export interface IdentityTicket {
     identityId: string;
+    migratedFrom?: string;
     token?: string;
     generation?: number;
     referenceId?: number;
@@ -195,20 +197,30 @@ export type DatabaseAction = ({
     binding?: StorageBinding;
 };
 export type Action = {
+    type: 'chat-fork-unconfirmed';
+    binding: StorageBinding;
+    targetEntity: string;
+} | {
     type: 'chat-fork-prepare';
     binding: StorageBinding;
     targetEntity: string;
-    chatDbId: string;
+    sourceEntity: string;
+    sourceId: string;
     fids: Uint8Array[];
-    replacing?: boolean;
+    sourceLegacy?: string;
+    targetId: string;
+    inherited?: string;
+    previous?: {
+        integrity: string | null;
+        legacy?: string;
+    };
 } | {
     type: 'chat-fork-confirm';
     binding: StorageBinding;
     targetEntity: string;
-    chatDbId: string;
-    replacement?: {
-        expectedId: string | null;
-    };
+    chatDbId: string | null;
+    expected: RenameExpected | null;
+    copied: boolean;
 } | {
     type: 'scan-cleanup';
     request: import('./scan-contracts').ScanCleanupRequest;
@@ -313,7 +325,14 @@ export type Action = {
 } | {
     type: 'chat-identity-acquire';
     entity: string;
-    observedId: string | null;
+    observedId: string;
+    legacy?: string;
+    pendingSave?: boolean;
+    read?: boolean;
+    viewer?: boolean;
+    binding: StorageBinding;
+} | {
+    type: 'chat-coordinate';
     binding: StorageBinding;
 } | {
     type: 'chat-identity-settle';

@@ -61,6 +61,7 @@ export interface ViewerDetail {
     truncated?: boolean;
 }
 export interface ViewerFile {
+    format?: 'sqlite' | 'brotli';
     directoryName: string;
     name: string;
     relativePath: string;

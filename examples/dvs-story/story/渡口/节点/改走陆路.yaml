@@ -1,0 +1,6 @@
+title: 改走陆路
+body: 玩家沿陆路离开渡口，前往上游的石桥。
+role: { kind: ending, when: any }
+completionMode: single
+finish: 'llm("玩家已经沿陆路离开渡口？")'
+outcomes: []

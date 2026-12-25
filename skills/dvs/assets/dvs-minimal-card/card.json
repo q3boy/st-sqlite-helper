@@ -44,7 +44,7 @@
               "data": true,
               "button": true
             },
-            "content": "(async () => {\n  await waitGlobalInitialized('DVS');\n  const dispose = await DVS.register({\n    scriptId: getScriptId(),\n    uniqueKeys: { 人物: ['姓名'], 场景: ['编号'], 物品: ['名称'] },\n    narrativePrepare: ({ tables }) => tables,\n    beforeGen: (_state, tables) => tables,\n  });\n  $(window).on('pagehide', dispose);\n})();\n"
+            "content": "(async () => {\n  await waitGlobalInitialized('DVS');\n  const dispose = await DVS.register({\n    scriptId: getScriptId(),\n    dvsTableOptions: { 人物: { keys: ['姓名'] }, 场景: { keys: ['编号'] }, 物品: { keys: ['名称'] } },\n    narrativePrepare: ({ tables }) => tables,\n    beforeGen: (_state, tables) => tables,\n  });\n  $(window).on('pagehide', dispose);\n})();\n"
           }
         ],
         "variables": {}
@@ -248,12 +248,12 @@
           "id": 4,
           "keys": [],
           "secondary_keys": [],
-          "comment": "[DVS:变量规则]更新规则",
+          "comment": "[DVS:扩展]变量规则·更新规则",
           "content": "只根据本轮正文中已经发生的事件更新状态，背景设定和玩家尚未实现的意图不算已发生事件。\n\n人物：只保留“林溪”这一行，姓名不变。好感度是她对{{user}}的亲近程度，整数0至100；普通交谈没有明显情绪变化时保持不变，明确的体贴或冲突可做小幅调整，不凭空大幅变化。\n场景：只保留编号为“当前”的一行。时间使用YYYY-MM-DD HH:mm；按正文明确经过的时间更新，未说明经过时间则不变。地点按实际到达的位置更新，计划去某处不等于已经到达。\n物品：表示林溪的随身物品，名称是业务键，数量是正整数。只根据实际获得、交出或消耗更新；用完时删除对应行。帆布包和书签分别计数，不另建容器或物品属性。\n\n人物与场景不新增、不删除；物品可以新增或删除。没有变化的字段和物品保持原值，不生成额外的表或字段。",
           "constant": true,
           "selective": false,
           "insertion_order": 110,
-          "enabled": true,
+          "enabled": false,
           "position": "before_char",
           "use_regex": true,
           "extensions": {
@@ -294,12 +294,12 @@
           "id": 5,
           "keys": [],
           "secondary_keys": [],
-          "comment": "[DVS:变量数据]变量数据",
+          "comment": "[DVS:扩展]变量数据·本轮起点",
           "content": "[[DVS_DATA:yaml]]",
           "constant": true,
           "selective": false,
           "insertion_order": 120,
-          "enabled": true,
+          "enabled": false,
           "position": "before_char",
           "use_regex": true,
           "extensions": {

@@ -1,6 +1,8 @@
 import type { JsonValue, SqlInputValue } from '../../../core/binds';
 import type { SqlValue } from '../../../vendor/sqljs';
 import type { BusinessDatabaseHandle } from '../../../sdk/public-contracts';
+import type { StoryInteractionRegistration } from '../story/interaction-contracts';
+export type { StoryInteractionContext, StoryInteractionResult, StoryInteractionRegistration, StoryInteractionComponent, } from '../story/interaction-contracts';
 import type { DvsPreNarrativeRegistration } from '../pre_narr_ui/contracts';
 import type { DvsTableOptions } from './schema';
 export type { DvsTableOption, DvsTableOptions } from './schema';
@@ -66,12 +68,20 @@ export interface DvsUpdateSourceState {
     table(name: string): DvsPromptTable;
     internal(key: string): DvsUpdateSourceState;
 }
+export interface DvsPatchContext {
+    /** Only rows from this attempt's add commands, before the author copies or replaces them. */
+    isAdded(row: DvsValues): boolean;
+    /** The matching row in the callback's oldTables, even after a key change. */
+    originalRow(row: DvsValues): Readonly<DvsValues> | undefined;
+    /** Missing when this turn has no story calendar. An invalid date returns undefined. */
+    normalizeStoryDate?: (date: string) => string | undefined;
+}
 export interface DvsRegistration {
     scriptId: string;
     extensions?: readonly import('../../author-contracts').DvsAuthorExtension[];
     disabledBuiltins?: readonly import('../../author-contracts').DvsOptionalBuiltin[];
     requiredBuiltins?: readonly import('../../author-contracts').DvsBuiltin[];
-    preNarrativeUi?: readonly DvsPreNarrativeRegistration[];
+    preNarrativeUi?: readonly (DvsPreNarrativeRegistration | StoryInteractionRegistration)[];
     uniqueKeys?: Record<string, readonly string[]>;
     dvsTableOptions?: DvsTableOptions;
     /** Request-only rows start empty on every attempt and must be removed by preUpdate. */
@@ -79,10 +89,12 @@ export interface DvsRegistration {
     narrativePrepare(input: {
         char: BusinessDatabaseHandle;
         chat: BusinessDatabaseHandle;
+        /** 本轮读取起点的小写 UUID 字符串，空起点为 null。 */
+        readonly startFid: string | null;
         tables: DvsTables;
     }): DvsTables | DvsPromptTables | Promise<DvsTables | DvsPromptTables>;
     beforeGen(state: DvsUpdateSourceState, tables: DvsTables): DvsTables | Promise<DvsTables>;
-    preUpdate?(state: DvsUpdateSourceState, newTables: DvsTables, oldTables: DvsTables): DvsTables | Promise<DvsTables>;
+    preUpdate?(state: DvsUpdateSourceState, newTables: DvsTables, oldTables: DvsTables, patch: DvsPatchContext): DvsTables | Promise<DvsTables>;
     postUpdate?(state: DvsState, newTables: DvsTables, oldTables: DvsTables): void | Promise<void>;
 }
 export type DvsVirtualFieldType = 'string' | 'number' | 'boolean' | 'array' | 'object' | 'null';
@@ -91,11 +103,18 @@ export interface DvsVirtualTable {
     fields: Record<string, DvsVirtualFieldType>;
 }
 export interface DvsUpdateStatus {
+    inputStage?: 'preReq' | 'userReq';
     phase: 'idle' | 'preparing' | 'requesting' | 'retrying' | 'processing';
     /** One-based current attempt; retrying waits for attempt + 1. Zero before the first request. */
     attempt: number;
     maxAttempts: number;
     retryDelayMs: number;
+    /** 正文变量处理的目标。success 只随本次结束的 idle 通知交付。 */
+    variable?: {
+        messageId: number;
+        swipeId: number;
+        success?: boolean;
+    };
     memoryCompression?: {
         start: number;
         end: number;

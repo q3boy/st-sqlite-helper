@@ -1,11 +1,13 @@
 ---
 name: dvs-generation-interception
-description: 为 DVS 卡片制作或修改正文生成前的交互界面，如 NPC 人设确认、购物或选项选择。接入触发条件、组件模型请求、结果保存与复用，以及正文资料和执行要求。
+description: 为 DVS 卡片制作或修改正文生成前的交互界面或剧情节点自定义组件，如 NPC 人设确认、购物或选项选择。接入触发条件、组件模型请求、结果保存与复用，以及正文资料和执行要求。
 ---
 
 # 制作 DVS 生成拦截界面
 
-先读[制作生成拦截界面](references/generation-interception-guide.md#制作生成拦截界面)，检查已有注册脚本、世界书规则和界面。沿用卡片的技术栈与风格；可从[原生 DOM 示例](../dvs-docs/assets/dvs-pre-narrative-ui/README.md)接入，不要求使用 Vue。
+由剧情节点触发时，配合 `dvs-story`，按[剧情组件接口](../dvs-docs/references/generation-interception-api.md#在剧情编辑器使用组件)开发。按问答结果出线可用内置「剧情对话」，换用自己的 Vue 界面时仍由编剧管理实录和判定。自定义组件随工程登记 JSON 和玩家入口，核对节点参数、确认结果和后续分支。普通拦截的注册步骤只用于下述按输入触发的界面。
+
+按玩家输入触发普通拦截时，先读[制作生成拦截界面](references/generation-interception-guide.md#制作生成拦截界面)，检查已有注册脚本、世界书规则和界面。沿用卡片的技术栈与风格；可从[原生 DOM 示例](../dvs-docs/assets/dvs-pre-narrative-ui/README.md)接入，不要求使用 Vue。
 
 ## 实施
 
@@ -17,10 +19,10 @@ description: 为 DVS 卡片制作或修改正文生成前的交互界面，如 N
 
 ## 检查与交付
 
-检查首次触发、请求失败、确认、取消、旧结果重开和正文重生成，核对保存结果、正文资料、执行要求及条目屏蔽。提示词要求不等于模型必定遵守；涉及原样输出时核对实际返回。
+普通输入用[访客组件](../dvs-docs/assets/dvs-pre-narrative-ui/README.md)对照保存和取消。剧情节点先查工程登记的组件及结果端口。按实际入口检查首次触发、请求失败、确认、取消、旧结果重开和正文重生成，核对保存结果、正文资料、执行要求及条目屏蔽。提示词要求不等于模型必定遵守；涉及原样输出时核对实际返回。
 
 交付组件、注册接线和必要的构建说明，区分程序、模拟浏览器与真实酒馆结果。此 skill 不自动部署、导入或操作现有聊天数据。
 
-需要完整接口或本场景以外的规则时，使用 `dvs-docs`，按问题查对应章节，不必通读全部手册。安装时保留配套资料包，见各包 `source.json` 的 `requires`。
+按 `source.json` 的 `requires` 同级安装配套资料包和它们的依赖。
 
 来源见 `source.json`，署名与许可见 [NOTICE](NOTICE.md) 和 [LICENSE](LICENSE)。

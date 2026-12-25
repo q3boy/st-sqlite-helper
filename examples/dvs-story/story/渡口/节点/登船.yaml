@@ -1,0 +1,6 @@
+title: 登船
+body: 玩家上船，由船夫送往对岸。
+role: { kind: ending, when: any }
+completionMode: single
+finish: 'llm("玩家已经坐船抵达对岸？")'
+outcomes: []

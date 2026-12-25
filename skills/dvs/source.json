@@ -1,7 +1,8 @@
 {
   "sources": {
-    "doc/dvs/指南/场景/接入与检查.md": "references/setup-guide.md",
-    "doc/dvs/指南/场景/配置记忆.md": "references/memory-guide.md",
+    "doc/使用/DVS/场景/压缩与分发.md": "references/compression-guide.md",
+    "doc/使用/DVS/场景/接入与检查.md": "references/setup-guide.md",
+    "doc/使用/DVS/场景/配置记忆.md": "references/memory-guide.md",
     "examples/dvs-minimal-card/card.json": "assets/dvs-minimal-card/card.json",
     "examples/dvs-minimal-card/dvs.js": "assets/dvs-minimal-card/dvs.js",
     "examples/dvs-minimal-card/index.yaml": "assets/dvs-minimal-card/index.yaml",
@@ -40,6 +41,8 @@
       "sources": [
         "scripts/card-compress/cli.ts",
         "scripts/card-compress/pack.ts",
+        "src/shared/card-png.ts",
+        "src/shared/extension-entry.ts",
         "src/shared/worldbook-codec.ts",
         "src/shared/worldbook-compression-format.ts",
         "codec/worldbook/wasm/author.wasm"
@@ -49,5 +52,5 @@
       }
     }
   },
-  "contentHash": "a305fade4fac6bedc67fdafbf55ea255513e68d8d6dfdbd4d8bf70a686537c67"
+  "contentHash": "b2e1441c79c9cacbb583d87ca84be9e6818479af8d201b9a010c308dbe190a17"
 }

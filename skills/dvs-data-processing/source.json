@@ -1,6 +1,6 @@
 {
   "sources": {
-    "doc/dvs/指南/场景/数据加工.md": "references/data-processing-guide.md",
+    "doc/使用/DVS/场景/数据加工.md": "references/data-processing-guide.md",
     "LICENSE": "LICENSE",
     "skills/dvs-data-processing/SKILL.md": "SKILL.md",
     "skills/NOTICE.md": "NOTICE.md"
@@ -9,5 +9,5 @@
     "dvs-docs"
   ],
   "generated": {},
-  "contentHash": "b7993c9a7b438ac311a0429e82cda875da11a8d8ccc18d4ee11d80b05edbf68f"
+  "contentHash": "46f49ff54cba490508080548467a6b13a8378a2fac7a1e33a95a5b7416a44eb1"
 }

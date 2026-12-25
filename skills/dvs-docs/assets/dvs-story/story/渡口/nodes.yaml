@@ -1,0 +1,4 @@
+nodes:
+  - { id: arrive, kind: event, file: 节点/抵达渡口.yaml, position: { x: 48, y: 86 } }
+  - { id: board, kind: event, file: 节点/登船.yaml, position: { x: 368, y: 20 } }
+  - { id: walk, kind: event, file: 节点/改走陆路.yaml, position: { x: 368, y: 180 } }

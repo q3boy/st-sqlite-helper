@@ -47,8 +47,6 @@ export declare function errorData(error: unknown): ServiceErrorData;
 export declare function identityFailure(message: string, resultState?: ServiceErrorData['resultState'], cause?: unknown): ServiceError;
 /** After attempting metadata persistence, failed readback cannot establish non-persistence. */
 export declare function unconfirmedIdentity(error: unknown): ServiceError;
-/** UUID persistence is known; later registration or local synchronization can still fail. */
-export declare function savedIdentityFailure(error: unknown, field: 'chat_dbid', identityStage: 'register' | 'sync'): ServiceError;
 /** File failures are classified from the original exception, never its message. */
 export declare function fileRetryable(error: unknown): boolean;
 export {};

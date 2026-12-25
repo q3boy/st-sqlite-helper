@@ -10,7 +10,7 @@ export interface PublicDatabaseApi extends UuidV7Api {
     readonly chat: BusinessDatabaseHandle | null;
 }
 export interface BusinessDatabaseHandle {
-    /** Per-proxy write delay: SharedWorker defaults to 3000 ms, Worker/page to 100 ms. false/0 disable; maximum 2147483647. */
+    /** Per-proxy write delay in ms. Defaults to 200. false/0 disable the delay. Maximum 2147483647. */
     debounce(milliseconds: number | false): this;
     query(sql: string, binds?: SqlBinds): Promise<QueryResult>;
     update(sql: string, binds?: SqlBinds): Promise<MutationResult>;

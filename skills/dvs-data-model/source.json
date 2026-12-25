@@ -1,6 +1,6 @@
 {
   "sources": {
-    "doc/dvs/指南/场景/数据结构.md": "references/data-model-guide.md",
+    "doc/使用/DVS/场景/数据结构.md": "references/data-model-guide.md",
     "LICENSE": "LICENSE",
     "skills/dvs-data-model/SKILL.md": "SKILL.md",
     "skills/NOTICE.md": "NOTICE.md"
@@ -9,5 +9,5 @@
     "dvs-docs"
   ],
   "generated": {},
-  "contentHash": "0a9fc629f45e6a150420eca8e91b1e644af8c8cd841fa0605130ce480d130697"
+  "contentHash": "79bc41e07759e45ef93e8dd51a26b17ff9be42441b9f2a721a828c32b528ffc4"
 }

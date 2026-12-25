@@ -1,11 +1,12 @@
 {
   "sources": {
-    "doc/sqlite-helper/契约/公共接口契约.md": "references/helper-api.md",
-    "doc/sqlite-helper/契约/数据库与保存契约.md": "references/helper-sql.md",
-    "doc/sqlite-helper/契约/调用等待与恢复契约.md": "references/helper-recovery.md",
-    "doc/sqlite-helper/指南/业务侧使用指南.md": "references/helper-author-guide.md",
-    "doc/sqlite-helper/指南/使用与维护指南.md": "references/helper-usage.md",
-    "doc/sqlite-helper/指南/错误说明.md": "references/helper-errors.md",
+    "doc/使用/SQLiteHelper/公共接口契约.md": "references/helper-api.md",
+    "doc/使用/SQLiteHelper/数据库与保存契约.md": "references/helper-sql.md",
+    "doc/使用/SQLiteHelper/脚本开发指南.md": "references/helper-author-guide.md",
+    "doc/使用/SQLiteHelper/调用等待与恢复契约.md": "references/helper-recovery.md",
+    "doc/使用/SQLiteHelper/错误说明.md": "references/helper-errors.md",
+    "doc/使用/安装与日常使用.md": "references/helper-usage.md",
+    "doc/使用/数据管理与故障处理.md": "references/helper-data.md",
     "examples/helper-notes/notes.js": "assets/helper-notes/notes.js",
     "examples/helper-notes/README.md": "assets/helper-notes/README.md",
     "LICENSE": "LICENSE",
@@ -16,5 +17,5 @@
     "dvs-docs"
   ],
   "generated": {},
-  "contentHash": "c53997af9c87d5917e7a5f73e8a7c82048d1c4520ed3731e9c80d62e47c87b8b"
+  "contentHash": "da71b785d8713467217d2f40a9ac2fdd5e48bd90bddc8bf43fcb8b29858b0b46"
 }

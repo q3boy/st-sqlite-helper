@@ -20,6 +20,8 @@
   var sqliteHeader = new TextEncoder().encode("SQLite format 3\x00");
   function createChatDatabaseCodec(module) {
     const wasm = new WebAssembly.Instance(module).exports;
+    if (typeof wasm.transform_bytes !== "function")
+      throw new Error("Brotli 编解码器缺少字节接口。");
     return (bytes, encode, quality = 4) => {
       const input = wasm.alloc(bytes.length);
       try {

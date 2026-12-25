@@ -1,0 +1,8 @@
+cardId: a7ec43ba-0643-4f7f-ac06-05b59d697122
+tables:
+  - { name: 人物, keys: [姓名], fields: [姓名, 身份, 死亡] }
+openings: [0]
+characterTable: { table: 人物, key: 姓名, exitField: 死亡, valueType: int, activeValue: 0, exitedValue: 1 }
+sources:
+  docs:
+    - { path: docs/创作说明.md, name: 创作说明.md }

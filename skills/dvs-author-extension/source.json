@@ -1,6 +1,6 @@
 {
   "sources": {
-    "doc/dvs/指南/场景/随卡扩展.md": "references/author-extension-guide.md",
+    "doc/使用/DVS/场景/随卡扩展.md": "references/author-extension-guide.md",
     "LICENSE": "LICENSE",
     "skills/dvs-author-extension/SKILL.md": "SKILL.md",
     "skills/NOTICE.md": "NOTICE.md"
@@ -9,5 +9,5 @@
     "dvs-docs"
   ],
   "generated": {},
-  "contentHash": "f8912c02f71f9a22b597d3c41b419eb7cf25626ddffc3e6b4ffcb9d109cd2062"
+  "contentHash": "73382c3ef36c0481020285c81be966ad84f8d65d6abbfabd698de9b879b154fd"
 }

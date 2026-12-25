@@ -13,10 +13,17 @@ export interface ModelRequestTrace {
         finishReason?: string | null;
     };
 }
+export interface StoryModelRecord extends ModelRequestTrace {
+    time: string;
+    stage: string;
+    reason?: string;
+    context?: DvsRequestErrorContext;
+    model: string;
+}
 export interface DvsRequestErrorRecord {
     id: number;
     time: string;
-    purpose: 'input_inject' | 'variable' | 'memory_compression';
+    purpose: 'preprocess' | 'input_inject' | 'variable' | 'memory_compression';
     attempt: number;
     stage: string;
     reason: string;
@@ -31,7 +38,7 @@ export declare const dvsRequestErrors: {
     subscribe(listener: () => void): () => void;
     clear(): void;
 };
-export declare function createRequestErrorCapture(snapshot: RequestSnapshot, purpose: DvsRequestErrorRecord['purpose'], attempt: number, context?: DvsRequestErrorContext): {
+export declare function createRequestErrorCapture(snapshot: RequestSnapshot, purpose: DvsRequestErrorRecord['purpose'], attempt: number, context?: DvsRequestErrorContext, onRecord?: (record: StoryModelRecord) => void): {
     trace: ModelRequestTrace;
     record(error: unknown, stage: string): void;
 };

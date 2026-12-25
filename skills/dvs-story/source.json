@@ -1,0 +1,12 @@
+{
+  "sources": {
+    "LICENSE": "LICENSE",
+    "skills/dvs-story/SKILL.md": "SKILL.md",
+    "skills/NOTICE.md": "NOTICE.md"
+  },
+  "requires": [
+    "dvs-docs"
+  ],
+  "generated": {},
+  "contentHash": "aa0cb12187793ac19c7f1d3d3a605aa6481c2d6a89d8b4411c8a4a64caf49bcd"
+}

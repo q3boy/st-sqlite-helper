@@ -2,7 +2,9 @@
 
 ## 制作生成拦截界面
 
-例如玩家邀请新访客进入书店，先打开作者界面生成、调整并确认资料，再继续正文。DVS 负责条件判断、交互等待、结果保存和正文接续；作者负责界面、请求及结果含义。
+如果要让玩家在剧情分支里亲自交谈，可在[剧情编辑器](../../dvs-docs/references/generation-interception-api.md#在剧情编辑器使用组件)选择「剧情对话」，填写议题和判据。下面以玩家输入触发的普通拦截为例。
+
+玩家邀请新访客进入书店，先打开作者界面生成、调整并确认资料，再继续正文。DVS 负责条件判断、交互等待、结果保存和正文接续；作者负责界面、请求及结果含义。
 
 在卡片已有的 `DVS.register` 中加入 `preNarrativeUi`，保持原业务键和准备回调。注册项的 `condition` 是交给输入增强模型判断的自然语言条件，数组顺序决定多个命中时的优先级。显式启用 `dvs.exts.pre_narr_ui`，并为输入增强选择模型配置；剧情规划可以独立关闭。接线与组件例子见[生成拦截接口](../../dvs-docs/references/generation-interception-api.md)和[原生 DOM 示例](../../dvs-docs/assets/dvs-pre-narrative-ui/README.md)。
 
@@ -17,7 +19,7 @@
 
 ## 组织组件请求
 
-作者可以用普通对象组织多组同步或异步函数；`initial`、`regenerate` 只是示例名字，DVS 不限定它们。函数先完成取材和逻辑组装，统一发送处再展开消息中的 DVS 宏，随后调用 `context.requestModel()`。它绑定当前弹窗并复用输入增强模型配置，并按 DeepSeek／Gemini 规则附加输入增强 head/tail，作者无需重复拼接。
+作者可以用普通对象组织多组同步或异步函数，`initial`、`regenerate` 只是示例名字。函数先完成取材和逻辑组装，统一发送处再展开消息中的 DVS 宏，随后调用 `context.requestModel()`。它绑定当前弹窗，普通拦截默认复用输入增强模型配置和头尾。要原样发送整组消息，可按次传入 [`raw: true`](../../dvs-docs/references/generation-interception-api.md#组件请求与提示词)。
 
 按请求用途使用 `context.prompt.prevNarrative()`、`userInput()`、`plotPlan()` 或对应宏。重新调整通常还需要当前候选与新要求；需要连续保留要求时，将本次交互历史按原顺序提供。哪些内容进入最终结果由业务决定，不因使用多轮请求就保存全部临时历史。
 

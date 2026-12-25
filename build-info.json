@@ -1,7 +1,7 @@
 {
-  "buildId": "18bc5e05-d6e5-4c42-a5be-b8055e2a207e",
+  "buildId": "301ae372-9b1e-4380-993d-610316d2fade",
   "buildMode": "release",
   "extensionName": "st-sqlite-helper",
-  "sourceCommit": "1d05949d4a9a788c8b250972c1652ea81d08a363",
-  "releaseVersion": "0.7.0"
+  "sourceCommit": "56216e7f11ccead361cd8a3d0b4146f4e5edc344",
+  "releaseVersion": "1.0.0-rc1"
 }

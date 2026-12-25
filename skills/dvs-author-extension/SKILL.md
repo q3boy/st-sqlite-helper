@@ -10,6 +10,8 @@ description: 为 DVS 角色卡开发随卡扩展，或把现成的扩展模块�
 
 完整模块、DDL 与注册示例见[随卡注册作者扩展](../dvs-docs/references/author-extension-api.md)。交付扩展时一并交代入口、配套条目和用法，接入已有卡时沿用它的打包方式。
 
+先核对扩展自身的 `migrations` 和绑定世界书 DDL。`journal` 已自带建表迁移，只配套开场 INIT。同版不重复提供 SQL。给旧聊天加表时，仅用世界书 DDL 要自行建索引。任一来源同版写关联都要先建索引。旧聊天不补跑 INIT，说明是否需要迁移初值。
+
 ## 内部表
 
 扩展需要保存内部数据时，先读[内部表](../dvs-docs/references/dvs-api.md#内部表)独立章节，按对照表配置声明、DDL／INIT 和访问方式。采用无版本表时，再按[表声明与保存范围](../dvs-docs/references/dvs-api.md#注册与查询)确认业务是否需要历史恢复。

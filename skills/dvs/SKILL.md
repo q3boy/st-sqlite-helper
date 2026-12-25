@@ -1,6 +1,6 @@
 ---
 name: dvs
-description: 用于 DVS 新卡接入、已有卡调整、记忆扩展配置、跨文件检查和开发场景选择，也可按文件清单压缩普通角色卡或 DVS 卡的世界书和角色脚本。
+description: 用于 DVS 新卡接入、已有卡调整、剧情工程与其他开发场景选择、记忆扩展配置和跨文件检查，也可按文件清单压缩普通角色卡或 DVS 卡的世界书和角色脚本。
 ---
 
 # 开发 DVS 角色卡
@@ -15,9 +15,11 @@ description: 用于 DVS 新卡接入、已有卡调整、记忆扩展配置、�
 | 增加表或修改字段、业务键 | [新增数据表](../dvs-docs/references/data-model-guide.md#新增数据表)、[修改字段或业务键](../dvs-docs/references/data-model-guide.md#修改字段或业务键) |
 | 派生描述、固定计算或事件结算 | [加工正文数据与计算结果](../dvs-docs/references/data-processing-guide.md#加工正文数据与计算结果) |
 | 在按钮或脚本中调用玩家的模型生成摘要等文本 | [独立调用模型](../dvs-docs/references/dvs-api.md#独立调用模型)，无须注册角色卡 |
-| 筛选资料或规划剧情 | [筛选资料与剧情规划](../dvs-docs/references/input-enhancement-guide.md#筛选资料与剧情规划) |
+| 编辑剧情线、事件、连线、开局或构建剧情 | 使用 `dvs-story`，按[编辑器手册](../dvs-docs/references/story-editor.md)和[工程 YAML](../dvs-docs/references/story-yaml.md)从根目录的 `project.yaml` 和 `story/index.yaml` 定位已保存工程 |
+| 让输入增强模型筛选资料或规划本轮剧情 | [筛选资料与剧情规划](../dvs-docs/references/input-enhancement-guide.md#筛选资料与剧情规划) |
 | 为卡片启用记忆、选择记录模块或指定时间地点写法 | [为角色卡配置记忆](references/memory-guide.md) |
-| 拦截正文生成，用于正文前确认人设、购物、前置交互对话等场景 | [制作生成拦截界面](../dvs-docs/references/generation-interception-guide.md#制作生成拦截界面) |
+| 让玩家在剧情节点与人物交谈，按问答结果选择后续分支 | 使用 `dvs-story` 配置[编剧内置剧情对话](../dvs-docs/references/generation-interception-api.md#在剧情编辑器使用组件) |
+| 按玩家输入在正文前确认人设、购物或选择选项 | 使用 `dvs-generation-interception` [制作生成拦截界面](../dvs-docs/references/generation-interception-guide.md#制作生成拦截界面) |
 | 制作或修改悬浮状态栏 | [制作悬浮状态栏](../dvs-docs/references/statusbar-guide.md#制作悬浮状态栏) |
 | 转换旧标签和默认配置 | [旧卡升级](../dvs-docs/references/migration-guide.md)，使用本包 `scripts/dvs-card-migrate.mjs` |
 | 压缩普通角色卡或 DVS 卡的世界书、DDL、INIT 或角色脚本 | [压缩世界书条目](#压缩世界书条目) |
@@ -25,7 +27,7 @@ description: 用于 DVS 新卡接入、已有卡调整、记忆扩展配置、�
 
 ## 压缩世界书条目
 
-按卡片原有方式打包后，用随包的 `scripts/dvs-card-compress.mjs` 从原卡生成发布副本。普通角色卡也可直接使用。清单、命令和玩家端还原步骤见[压缩操作说明](references/setup-guide.md#压缩随卡分发的世界书正文)。
+按卡片原有方式打包后，用随包的 `scripts/dvs-card-compress.mjs` 从原卡生成发布副本。保留明文工程、原卡和安装引导脚本，核对清单中的条目与脚本。普通角色卡也可直接使用。清单、命令和玩家端还原步骤见[压缩操作说明](references/compression-guide.md#压缩随卡分发的世界书正文)。
 
 ## 完成卡片接入
 
@@ -38,6 +40,6 @@ description: 用于 DVS 新卡接入、已有卡调整、记忆扩展配置、�
 
 交付可编辑文件及实际检查结果。分别说明新聊天初始化、已有聊天迁移和生成包状态；静态或模拟检查不等于真实酒馆运行。此 skill 编写卡片及界面源文件，不自动部署、导入、配置密钥或操作现有聊天与数据库。
 
-需要完整接口或本场景以外的规则时，使用 `dvs-docs`，按问题查对应章节，不必通读全部手册。安装时保留配套资料包，见各包 `source.json` 的 `requires`。
+按 `source.json` 的 `requires` 同级安装配套资料包和它们的依赖。
 
 来源见 `source.json`，署名与许可见 [NOTICE](NOTICE.md) 和 [LICENSE](LICENSE)。

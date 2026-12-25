@@ -14,8 +14,10 @@ export interface TavernDiscoveryMatch {
     file: string;
     parent: string;
     chatId: string;
-    observedId: string;
+    observedId: string | null;
     observedRaw: ChatIdentityRaw;
+    /** The old Helper ID is evidence of a possible source, never the chat's identity. */
+    legacyId?: string;
     localRaw?: ChatIdentityRaw;
     rolePresent?: boolean;
 }

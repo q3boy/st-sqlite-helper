@@ -6,7 +6,7 @@
 
 工具只接受酒馆同步工具的 `index.yaml` 源格式。它改写 `条目[].名称`，以及 `扩展字段.酒馆助手.脚本库` 中各脚本的旧 DVS 配置（包括脚本分组内的 `数据`），不读取或改写引用的正文、SQL、JS 文件，不接受 PNG／JSON 卡包，也不连接酒馆。先保留自己的源文件副本或版本记录；工具原地写回指定索引，不自动创建备份。
 
-完整发布包提供 `tools/dvs-card-migrate.mjs`；独立 skill 中，只有 `dvs` 和 `dvs-card-migrate` 提供 `scripts/dvs-card-migrate.mjs`，三处是相同脚本。`dvs-docs` 只提供转换说明，不携带脚本。需要 Node.js；支持目标为 22.6 及以上，目前独立运行检查使用 26.8.1，未逐版本验证。脚本已包含依赖，无需开发仓库、Bun、npm 安装或网络。从相应包目录执行，路径有空格时加引号：
+完整发布包提供 `tools/dvs-card-migrate.mjs`；独立 skill 中，只有 `dvs` 和 `dvs-card-migrate` 提供 `scripts/dvs-card-migrate.mjs`，三处是相同脚本。`dvs-docs` 只提供转换说明，不携带脚本。需要 Node.js；请使用 22.6 或更高版本。脚本已包含依赖，无需开发仓库、Bun、npm 安装或网络。从相应包目录执行，路径有空格时加引号：
 
 ```sh
 # 完整发布包

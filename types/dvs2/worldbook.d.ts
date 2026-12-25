@@ -1,3 +1,4 @@
+export declare function mayHaveTavernMacros(text: string): boolean;
 export interface WorldbookEntry {
     book: string;
     uid: number;
@@ -26,4 +27,4 @@ export declare function worldbookEntryName(name: string): string;
 export declare function allowsWorldbookStage(name: string, stage: 'narrative' | 'variable'): boolean;
 export declare function isInputInjectCandidate(name: string): boolean;
 export declare function sortWorldbookEntries(entries: readonly WorldbookEntry[]): WorldbookEntry[];
-export declare function readWorldbooks(reader: WorldbookReader, avatar: string, assertCurrent: () => void): Promise<WorldbookEntry[]>;
+export declare function readWorldbooks(reader: WorldbookReader, avatar: string, assertCurrent: () => void, kind?: 'ordinary' | 'extension'): Promise<WorldbookEntry[]>;

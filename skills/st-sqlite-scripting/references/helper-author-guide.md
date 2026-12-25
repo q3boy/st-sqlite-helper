@@ -1,6 +1,6 @@
-# 业务侧使用指南
+# 脚本开发指南
 
-酒馆助手业务脚本通过全局 `SqliteHelper` 操作全局、角色和单人聊天数据库。先运行[完整笔记示例](../assets/helper-notes/README.md)，再按本文将它改为自己的业务。安装、存储模式和授权见[使用与维护指南](helper-usage.md)。DVS 卡片作者另从[最小角色卡](../../dvs-docs/assets/dvs-minimal-card/README.md)开始。
+酒馆助手业务脚本通过全局 `SqliteHelper` 操作全局、角色和单人聊天数据库。先运行[完整笔记示例](../assets/helper-notes/README.md)，再按本文将它改为自己的业务。先[安装并完成自动设置](helper-usage.md)，制卡时另看[授权目录](helper-data.md#授权制卡目录)。DVS 卡片作者另从[最小角色卡](../../dvs-docs/assets/dvs-minimal-card/README.md)开始。
 
 ## 运行笔记示例
 
@@ -58,6 +58,20 @@ const reference = SqliteHelper.uuidV7('string');
 
 ## 决定哪些修改必须共同成功
 
+在 [notes.js](../assets/helper-notes/notes.js) 中，第一次写笔记也要能建表。以下是取得 `db` 后的事务片段，`binds` 的两个值依次交给两个问号。
+
+```js
+const result = await db.transaction([
+  { sql: 'CREATE TABLE IF NOT EXISTS app_notes (id TEXT PRIMARY KEY, content TEXT NOT NULL)' },
+  {
+    sql: 'INSERT INTO app_notes(id, content) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET content=excluded.content',
+    binds: ['welcome', '第一条笔记'],
+  },
+]);
+```
+
+再次运行只会改写同一个 `welcome`。要保留多条笔记，给每条新笔记分配独立 ID，编辑时沿用该条 ID。把建表和写入拆成两次调用，后一次出错时前一次的空表仍可能留下。
+
 例如“扣除金币”和“增加物品”必须同时成功时，使用一次 `transaction`，把两条带参数的命令放入同一数组。后面的命令失败且回滚成功时，整次调用不生效。两次独立 `update` 是两个事务，第二次失败不会撤销第一次；`Promise.all` 也不能代替事务。
 
 两次调用存在先后依赖时，先 `await` 前一次，再提交或查询下一次。调用 `debounce(false)` 仅关闭这个代理后续写入的发送等待，不会提交其他代理正在等待的修改。默认写入等待及消息合并规则见[公共接口契约](helper-api.md#公开操作与防抖)。
@@ -95,4 +109,4 @@ AI 请求、结果解析和业务校验应在事务外完成。等待 AI 时是�
 
 ## 支持范围
 
-插件启用时，在单人聊天中新建原生分支或检查点会取得独立聊天库。例如，聊天笔记表会保留创建分支时已提交的笔记，此后在分支修改笔记只影响分支库。一般业务表按建分支时的内容复制，按楼层回溯数据由业务处理。每次调用只操作一个库，群聊、跨库事务、业务冲突补偿和多设备同步尚未提供。完整备份恢复和旧版结构迁移尚未提供，文件维护见[使用与维护指南](helper-usage.md#文件升级与备份)。
+插件启用且存储就绪时，新建原生分支或检查点会复制已有聊天库。源聊天尚未建库时，副本在首次需要时独立初始化。TauriTavern 在酒馆保存副本后接入数据库复制，失败时可能已有副本正文，需按提示核对数据库。例如，聊天笔记表会保留创建分支时已提交的笔记，此后在分支修改笔记只影响分支库。一般业务表按建分支时的内容复制，按楼层回溯数据由业务处理。每次调用只操作一个库，群聊、跨库事务、业务冲突补偿和多设备同步尚未提供。完整备份恢复尚未提供。版本 6 管理库和已有旧聊天库按需迁移，文件维护见[数据管理与故障处理](helper-data.md#文件升级与备份)。

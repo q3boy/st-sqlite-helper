@@ -30,6 +30,7 @@ export interface ManagementRepairObservation {
     file?: string;
     status: 'same' | 'deleted' | 'unknown';
     observedId?: string | null;
+    legacyId?: string;
     reason?: string;
 }
 export interface ManagementTargetFact {

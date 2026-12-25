@@ -1,0 +1,21 @@
+{
+  "key": "interview",
+  "name": "应聘者面试",
+  "trigger": "story",
+  "entry": "./interview.js",
+  "insist": "从面试官合上记录之后接写，采用本楼编排的后续安排。",
+  "paramsSchema": {
+    "type": "object",
+    "properties": {
+      "hiringStandard": {
+        "type": "string",
+        "title": "录用标准",
+        "description": "确认问答记录时判定录用结果所用的标准。"
+      }
+    },
+    "required": [
+      "hiringStandard"
+    ],
+    "additionalProperties": false
+  }
+}

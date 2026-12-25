@@ -106,6 +106,10 @@ export interface ScanFileSelection {
     /** Actual selected path; empty when the scan found no file. */
     expectedFile?: string;
     expectedFileFormat?: 'sqlite' | 'brotli';
+    /** All physical files at this logical chat path, including the non-selected format. */
+    expectedFiles?: string[];
+    /** For clearing an interrupted, missing migration destination, the confirmed source remains readable. */
+    retryLegacySource?: string;
 }
 /** Facts read from a role or chat database file on disk; unsaved changes of a loaded instance are not included. */
 export interface ScanDatabase {
@@ -168,7 +172,9 @@ export interface ScanChatRepairRequest {
     expectedRole: ScanRecord | null;
     expectedChat: ScanRecord | null;
     expectedTarget: ScanTarget | null;
-    /** Supplied only after the page saved and read back this ID from the fixed server chat file. */
+    /** Explicitly selected old data to copy to the confirmed Tavern identity. */
+    legacySource?: string;
+    /** Supplied only after the page read this ID from the fixed server chat file. */
     confirmedChatId?: string;
 }
 export interface ScanRoleRepairRequest {

@@ -11,7 +11,7 @@ export interface ModelResponse {
 export interface RequestOptions {
     getRequestHeaders?: () => Record<string, string>;
     fetch?: typeof fetch;
-    purpose?: 'update' | 'test' | 'llm';
+    purpose?: 'update' | 'test' | 'llm' | 'preprocess' | 'input_inject';
     protocol?: {
         name: string;
         schema: Record<string, unknown>;

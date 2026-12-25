@@ -5,9 +5,14 @@ export interface DvsTableOption {
     keys: readonly string[];
     internal?: boolean;
     useVersion?: boolean;
+    /** 仅限制变量请求中的 table_schema，业务键始终保留。 */
+    variableSchemaFields?: readonly string[];
 }
 export type DvsTableOptions = Record<string, DvsTableOption>;
-export declare function normalizeTableOptions(input?: DvsTableOptions, legacy?: Record<string, readonly string[]>): Record<string, Required<DvsTableOption>>;
+export declare function normalizeTableOptions(input?: DvsTableOptions, legacy?: Record<string, readonly string[]>): Record<string, DvsTableOption & {
+    internal: boolean;
+    useVersion: boolean;
+}>;
 export interface DvsColumn {
     name: string;
     type: string;
@@ -20,6 +25,7 @@ export interface TableSchema {
     indexName: string;
     keys: readonly string[];
     columns: DvsColumn[];
+    variableSchemaFields?: readonly string[];
     internal?: boolean;
     useVersion?: boolean;
     owner?: string;

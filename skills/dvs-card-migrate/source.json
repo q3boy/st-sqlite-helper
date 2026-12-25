@@ -1,6 +1,6 @@
 {
   "sources": {
-    "doc/dvs/指南/场景/旧卡转换.md": "references/migration-guide.md",
+    "doc/使用/DVS/场景/旧卡转换.md": "references/migration-guide.md",
     "LICENSE": "LICENSE",
     "skills/dvs-card-migrate/SKILL.md": "SKILL.md",
     "skills/NOTICE.md": "NOTICE.md"
@@ -23,5 +23,5 @@
       }
     }
   },
-  "contentHash": "fa75f436b6802fb8a0b3a89fc65ea1040f092db21f9bb855f861c17d61892ff4"
+  "contentHash": "a9f66fa1d81ebaed7c73fd513c23c67cc9d10009878fbf174b7342827c0192f2"
 }

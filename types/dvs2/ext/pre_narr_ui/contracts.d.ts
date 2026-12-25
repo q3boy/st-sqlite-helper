@@ -5,13 +5,17 @@ export interface DvsPreNarrativeModelRequest {
         role: 'system' | 'user' | 'assistant';
         content: string;
     }[];
+    configId?: string;
+    raw?: boolean;
     outputFormat?: 'text' | 'json_object' | 'json_schema';
     schema?: JSONSchema7;
 }
 export interface DvsPreNarrativePrompt {
     userInput(): string;
     prevNarrative(): string;
-    historyNarrative(count: number): string;
+    historyNarrative(count: number, options?: {
+        preferMemory?: boolean;
+    }): string;
     plotPlan(): string;
     expand(text: string): string;
 }
@@ -46,25 +50,28 @@ export interface DvsPreNarrativeComponent {
     mountResult(container: HTMLElement, result: JsonValue): () => void;
     toPrompt(result: JsonValue): string | Promise<string>;
 }
-export interface DvsPreNarrativeRegistration {
+export type DvsPreNarrativeRegistration = {
     key: string;
     buttonText?: string;
     insist?: string;
-    condition: string;
     paramsSchema?: JSONSchema7;
     validateParams?(params: JsonValue): boolean;
     narrativeEntriesSkip?: readonly string[];
     component: DvsPreNarrativeComponent;
-}
-export type PreNarrativeUiRecord = {
-    key: null;
-} | {
+    trigger?: 'direct';
+    condition: string;
+};
+export type PreNarrativeSelection = {
     key: string;
+    storyNodeId?: string;
+    name?: string;
     params?: JsonValue;
-} | {
-    key: string;
-    params?: JsonValue;
+};
+export type ConfirmedPreNarrativeRecord = PreNarrativeSelection & {
     result: JsonValue;
 };
+export type PreNarrativeUiRecord = {
+    key: null;
+} | PreNarrativeSelection | ConfirmedPreNarrativeRecord;
 export declare function isJsonValue(value: unknown, ancestors?: Set<object>): value is JsonValue;
 export declare function isPreNarrativeUiRecord(input: unknown): input is PreNarrativeUiRecord;

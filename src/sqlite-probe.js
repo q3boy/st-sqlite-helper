@@ -217,7 +217,7 @@
 
   // src/worker/storage.ts
   var PROBE_FILE_PREFIX = "__st_sqlite_helper_probe__/";
-  var indexedDbSource = (source) => ("mode" in source) && source.mode === "indexeddb";
+  var indexedDbSource = (source) => "mode" in source && source.mode === "indexeddb";
   function storageDirectory(source) {
     if ("storageId" in source) {
       if (source.mode === "indexeddb")

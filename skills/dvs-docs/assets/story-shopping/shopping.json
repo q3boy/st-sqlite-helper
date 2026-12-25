@@ -1,0 +1,40 @@
+{
+  "key": "shopping",
+  "name": "商店购物",
+  "trigger": "story",
+  "entry": "./shopping.js",
+  "insist": "正文从结账后接写，采用本楼编排的后续安排。",
+  "paramsSchema": {
+    "type": "object",
+    "properties": {
+      "products": {
+        "type": "array",
+        "title": "商品列表",
+        "description": "每项包含商品名和整数单价，单位为元。",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "price": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "name",
+            "price"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "products"
+    ],
+    "additionalProperties": false
+  }
+}

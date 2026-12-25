@@ -15,4 +15,5 @@
 | 正文前确认人设、购物或作出选择 | [制作生成拦截界面](generation-interception-guide.md#制作生成拦截界面) · [生成拦截接口](generation-interception-api.md) |
 | 在悬浮界面显示当前状态 | [制作悬浮状态栏](statusbar-guide.md#制作悬浮状态栏) |
 | 整理旧标签和脚本配置 | [转换旧版卡片写法](migration-guide.md) |
+| 制作压缩发布副本、核对解压后的主世界书 | [压缩与分发](compression-guide.md) |
 | 查找初值、更新或显示问题 | [按现象检查问题](setup-guide.md#按现象检查问题) |

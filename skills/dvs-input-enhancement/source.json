@@ -1,6 +1,6 @@
 {
   "sources": {
-    "doc/dvs/指南/场景/输入增强.md": "references/input-enhancement-guide.md",
+    "doc/使用/DVS/场景/输入增强.md": "references/input-enhancement-guide.md",
     "LICENSE": "LICENSE",
     "skills/dvs-input-enhancement/SKILL.md": "SKILL.md",
     "skills/NOTICE.md": "NOTICE.md"
@@ -9,5 +9,5 @@
     "dvs-docs"
   ],
   "generated": {},
-  "contentHash": "aac323be494b981e88cee96eeab95c6d2b2756fdf49390525445c927e2e82146"
+  "contentHash": "d853595d14aa5bba1bfe04547a39bcb88660488a0dfd7fc36f2de4cafc6cfc51"
 }
