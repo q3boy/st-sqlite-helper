@@ -2012,6 +2012,9 @@
         "initializationStage",
         "databasePersisted",
         "businessResult",
+        "transactionStage",
+        "commandIndex",
+        "statementGroup",
         "retryable",
         "operationId",
         "disabledReason"
@@ -2019,7 +2022,17 @@
         const item = value(key);
         if (item === undefined)
           continue;
-        const valid = key === "failureKind" ? ["request-rejected", "sql-rejected", "precondition-rejected", "service"].includes(item) : key === "executionState" ? ["not-started", "rolled-back", "committed", "unknown"].includes(item) : key === "resultState" ? ["not-applied", "unconfirmed"].includes(item) : key === "resultKind" ? ["database", "identity"].includes(item) : key === "identityStage" ? ["save", "register", "sync"].includes(item) : key === "renameStage" || key === "deleteStage" ? ["pending", "applied", "unconfirmed", "conflict"].includes(item) : key === "identitySaved" || key === "databasePersisted" ? item === true : key === "databaseScope" ? ["char", "chat"].includes(item) : key === "initializationStage" ? ["root-prepare", "target-save", "root-finalize"].includes(item) : key === "businessResult" ? ["not-started", "not-saved", "saved", "unknown"].includes(item) : key === "retryable" ? typeof item === "boolean" : key === "disabledReason" ? item === "not-configured" : typeof item === "string";
+        const valid = key === "failureKind" ? ["request-rejected", "sql-rejected", "precondition-rejected", "service"].includes(item) : key === "executionState" ? ["not-started", "rolled-back", "committed", "unknown"].includes(item) : key === "resultState" ? ["not-applied", "unconfirmed"].includes(item) : key === "resultKind" ? ["database", "identity"].includes(item) : key === "identityStage" ? ["save", "register", "sync"].includes(item) : key === "renameStage" || key === "deleteStage" ? ["pending", "applied", "unconfirmed", "conflict"].includes(item) : key === "identitySaved" || key === "databasePersisted" ? item === true : key === "databaseScope" ? ["char", "chat"].includes(item) : key === "initializationStage" ? ["root-prepare", "target-save", "root-finalize"].includes(item) : key === "businessResult" ? ["not-started", "not-saved", "saved", "unknown"].includes(item) : key === "transactionStage" ? [
+          "prepare",
+          "begin",
+          "identity",
+          "command",
+          "commit",
+          "export",
+          "write",
+          "metadata",
+          "cleanup"
+        ].includes(item) : key === "commandIndex" ? Number.isSafeInteger(item) && item >= 0 : key === "retryable" ? typeof item === "boolean" : key === "disabledReason" ? item === "not-configured" : typeof item === "string";
         if (!valid)
           return;
         Object.assign(result, { [key]: item });
@@ -2123,7 +2136,7 @@
 
   // src/protocol.ts
   var PROTOCOL_VERSION = 29;
-  var BUILD_ID = "301ae372-9b1e-4380-993d-610316d2fade";
+  var BUILD_ID = "2bd8c034-bff8-46c4-a3e6-891c29eb3a4b";
   var extensionEntryPath = undefined;
   var EXTENSION_NAME = extensionEntryPath?.match(/^\/scripts\/extensions\/third-party\/([^/]+)\/src\/index\.js$/)?.[1] ?? "st-sqlite-helper";
   var EXTENSION_TEMPLATE_PATH = `third-party/${EXTENSION_NAME}/src`;
@@ -3221,7 +3234,7 @@
         code: "RESULT_UNCONFIRMED",
         resultState: "not-applied",
         retryable: false,
-        message: "数据仍在保存，本次修复没有开始；请等待保存完成后重新扫描。"
+        message: "数据仍在保存，本次操作没有开始。请等待保存完成后重试。"
       });
       for (;; ) {
         const remaining = deadline - Date.now();
@@ -3244,7 +3257,7 @@
             code: "RESULT_UNCONFIRMED",
             resultState: "not-applied",
             retryable: false,
-            message: `已有修改未能保存，本次修复没有开始；${this.state === "ready" ? "内存数据仍可读取，请先处理保存问题。" : "请先处理保存问题并确认文件内容。"}`
+            message: `已有修改未能保存，本次操作没有开始。${this.state === "ready" ? "内存数据仍可读取，请先处理保存问题。" : "请先处理保存问题并确认文件内容。"}`
           });
         if (this.state !== "ready")
           return;
@@ -3267,7 +3280,7 @@
             code: "RESULT_UNCONFIRMED",
             resultState: "not-applied",
             retryable: false,
-            message: "保存后的文件与当前数据不一致，本次修复没有开始；请重新扫描。"
+            message: "保存后的文件与当前数据不一致，本次操作没有开始。请先确认文件内容。"
           });
       });
       let timer;
@@ -3656,12 +3669,22 @@
       }
     }
     transaction(commands, onComplete = () => {}, hooks = {}) {
-      const snapshot = structuredClone(commands), initialization = hooks.initialization && structuredClone(hooks.initialization), management = hooks.management === true;
+      const snapshot = structuredClone(commands), initialization = hooks.initialization && structuredClone(hooks.initialization), management = hooks.management === true, persisted = hooks.persisted === true;
       return this.enqueue(async () => {
         let db;
         const firstCommit = this.transient && !this.initializationCommitted;
         try {
           db = this.ready();
+          if (persisted && this.transient)
+            throw new ServiceError({
+              code: "DATABASE_NOT_INITIALIZED",
+              message: "此事务需要已有的数据库文件。"
+            });
+          if (persisted && this.unsaved)
+            throw new ServiceError({
+              code: "RESULT_UNCONFIRMED",
+              message: "已有修改尚未保存，本次事务没有开始，请先确认原有修改的保存结果。"
+            });
           if (firstCommit && !initialization)
             throw new ServiceError({
               code: "INVALID_REQUEST",
@@ -3682,21 +3705,27 @@
             ...errorData(error),
             executionState: "not-started",
             businessResult: "not-started",
-            databasePersisted: undefined
+            databasePersisted: undefined,
+            ...persisted ? { transactionStage: "prepare" } : {}
           });
         }
         let started = false;
         let phase = "begin";
+        let commandIndex;
         try {
           db.run("BEGIN TRANSACTION");
           started = true;
           phase = "identity";
           this.storeInitialization(db, initialization);
           phase = "command";
-          this.executeTransactionCommands(db, snapshot);
+          this.executeTransactionCommands(db, snapshot, persisted ? (index) => commandIndex = index : undefined);
           phase = "commit";
           db.run("COMMIT");
         } catch (sqlError) {
+          const location = persisted ? {
+            transactionStage: phase,
+            ...phase === "command" && commandIndex !== undefined ? { commandIndex, statementGroup: snapshot[commandIndex]?.statementGroup } : {}
+          } : {};
           const original = errorData(sqlError), failureKind = management ? "service" : phase === "command" && sqlError instanceof ServiceError ? original.failureKind ?? "service" : sqliteFailureKind(sqlError, phase);
           if (!started)
             throw new ServiceError({
@@ -3705,7 +3734,8 @@
               failureKind,
               executionState: "not-started",
               sqlError: detail(sqlError),
-              businessResult: "not-started"
+              businessResult: "not-started",
+              ...location
             });
           try {
             db.run("ROLLBACK");
@@ -3719,7 +3749,8 @@
               message: `SQL 失败且回滚失败，无法确认事务结果，实例已停用：${detail(sqlError).message}`,
               sqlError: original.sqlError ?? detail(sqlError),
               rollbackError: detail(rollbackError),
-              businessResult: management ? "not-started" : "unknown"
+              businessResult: management ? "not-started" : "unknown",
+              ...location
             });
           }
           if (firstCommit)
@@ -3733,7 +3764,8 @@
             failureKind,
             executionState: management ? "not-started" : "rolled-back",
             businessResult: management ? "not-started" : "not-saved",
-            databasePersisted: undefined
+            databasePersisted: undefined,
+            ...location
           });
         }
         this.dirty = true;
@@ -3761,6 +3793,24 @@
           }
           return { persisted: true };
         }
+        if (persisted) {
+          this.cancelPendingSave();
+          try {
+            this.markUnsaved(true);
+            await this.persist(db);
+          } catch (error) {
+            this.disable();
+            const data = errorData(error);
+            throw new ServiceError({
+              ...data,
+              executionState: "committed",
+              ...error instanceof PersistenceFailure ? { transactionStage: error.stage === "write" && error.fileState === "saved" ? "cleanup" : error.stage } : { businessResult: "unknown", resultState: "unconfirmed" }
+            });
+          }
+          this.dirty = false;
+          this.backgroundFailure = undefined;
+          return { committed: true, persisted: true };
+        }
         this.markUnsaved(true);
         this.scheduleSave();
         try {
@@ -3776,7 +3826,7 @@
         return { committed: true, persisted: false };
       });
     }
-    executeTransactionCommands(db, commands) {
+    executeTransactionCommands(db, commands, onCommand) {
       const statements = new Map;
       let group;
       let failed = false;
@@ -3789,11 +3839,12 @@
         }
       };
       try {
-        for (const command of commands) {
+        for (const [index, command] of commands.entries()) {
           if (command.statementGroup !== group) {
             release();
             group = command.statementGroup;
           }
+          onCommand?.(index);
           this.executeCommand(db, command, group === undefined ? undefined : statements);
         }
       } catch (error) {
@@ -4113,6 +4164,825 @@
   function createIndexSql(name, useVersion = true) {
     const fid = useVersion ? "BLOB NOT NULL CHECK (typeof(fid) = 'blob' AND length(fid) = 16)" : "INTEGER NOT NULL CHECK (typeof(fid) = 'integer' AND fid IN (0, 128))";
     return `CREATE TABLE IF NOT EXISTS ${quoteIdentifier(indexTableName(name))} (fid ${fid}, rid BLOB NOT NULL CHECK (typeof(rid) = 'blob' AND length(rid) = 16), PRIMARY KEY (fid,rid)) WITHOUT ROWID`;
+  }
+
+  // node_modules/@noble/hashes/utils.js
+  /*! noble-hashes - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+  function isBytes(a) {
+    return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array";
+  }
+  function abytes(value, length, title = "") {
+    const bytes = isBytes(value);
+    const len = value?.length;
+    const needsLen = length !== undefined;
+    if (!bytes || needsLen && len !== length) {
+      const prefix = title && `"${title}" `;
+      const ofLen = needsLen ? ` of length ${length}` : "";
+      const got = bytes ? `length=${len}` : `type=${typeof value}`;
+      throw new Error(prefix + "expected Uint8Array" + ofLen + ", got " + got);
+    }
+    return value;
+  }
+  function aexists(instance, checkFinished = true) {
+    if (instance.destroyed)
+      throw new Error("Hash instance has been destroyed");
+    if (checkFinished && instance.finished)
+      throw new Error("Hash#digest() has already been called");
+  }
+  function aoutput(out, instance) {
+    abytes(out, undefined, "digestInto() output");
+    const min = instance.outputLen;
+    if (out.length < min) {
+      throw new Error('"digestInto() output" expected to be of length >=' + min);
+    }
+  }
+  function clean(...arrays) {
+    for (let i = 0;i < arrays.length; i++) {
+      arrays[i].fill(0);
+    }
+  }
+  function createView(arr) {
+    return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
+  }
+  function rotr(word, shift) {
+    return word << 32 - shift | word >>> shift;
+  }
+  function createHasher(hashCons, info = {}) {
+    const hashC = (msg, opts) => hashCons(opts).update(msg).digest();
+    const tmp = hashCons(undefined);
+    hashC.outputLen = tmp.outputLen;
+    hashC.blockLen = tmp.blockLen;
+    hashC.create = (opts) => hashCons(opts);
+    Object.assign(hashC, info);
+    return Object.freeze(hashC);
+  }
+  var oidNist = (suffix) => ({
+    oid: Uint8Array.from([6, 9, 96, 134, 72, 1, 101, 3, 4, 2, suffix])
+  });
+
+  // node_modules/@noble/hashes/_md.js
+  function Chi(a, b, c) {
+    return a & b ^ ~a & c;
+  }
+  function Maj(a, b, c) {
+    return a & b ^ a & c ^ b & c;
+  }
+
+  class HashMD {
+    blockLen;
+    outputLen;
+    padOffset;
+    isLE;
+    buffer;
+    view;
+    finished = false;
+    length = 0;
+    pos = 0;
+    destroyed = false;
+    constructor(blockLen, outputLen, padOffset, isLE) {
+      this.blockLen = blockLen;
+      this.outputLen = outputLen;
+      this.padOffset = padOffset;
+      this.isLE = isLE;
+      this.buffer = new Uint8Array(blockLen);
+      this.view = createView(this.buffer);
+    }
+    update(data) {
+      aexists(this);
+      abytes(data);
+      const { view, buffer, blockLen } = this;
+      const len = data.length;
+      for (let pos = 0;pos < len; ) {
+        const take = Math.min(blockLen - this.pos, len - pos);
+        if (take === blockLen) {
+          const dataView = createView(data);
+          for (;blockLen <= len - pos; pos += blockLen)
+            this.process(dataView, pos);
+          continue;
+        }
+        buffer.set(data.subarray(pos, pos + take), this.pos);
+        this.pos += take;
+        pos += take;
+        if (this.pos === blockLen) {
+          this.process(view, 0);
+          this.pos = 0;
+        }
+      }
+      this.length += data.length;
+      this.roundClean();
+      return this;
+    }
+    digestInto(out) {
+      aexists(this);
+      aoutput(out, this);
+      this.finished = true;
+      const { buffer, view, blockLen, isLE } = this;
+      let { pos } = this;
+      buffer[pos++] = 128;
+      clean(this.buffer.subarray(pos));
+      if (this.padOffset > blockLen - pos) {
+        this.process(view, 0);
+        pos = 0;
+      }
+      for (let i = pos;i < blockLen; i++)
+        buffer[i] = 0;
+      view.setBigUint64(blockLen - 8, BigInt(this.length * 8), isLE);
+      this.process(view, 0);
+      const oview = createView(out);
+      const len = this.outputLen;
+      if (len % 4)
+        throw new Error("_sha2: outputLen must be aligned to 32bit");
+      const outLen = len / 4;
+      const state = this.get();
+      if (outLen > state.length)
+        throw new Error("_sha2: outputLen bigger than state");
+      for (let i = 0;i < outLen; i++)
+        oview.setUint32(4 * i, state[i], isLE);
+    }
+    digest() {
+      const { buffer, outputLen } = this;
+      this.digestInto(buffer);
+      const res = buffer.slice(0, outputLen);
+      this.destroy();
+      return res;
+    }
+    _cloneInto(to) {
+      to ||= new this.constructor;
+      to.set(...this.get());
+      const { blockLen, buffer, length, finished, destroyed, pos } = this;
+      to.destroyed = destroyed;
+      to.finished = finished;
+      to.length = length;
+      to.pos = pos;
+      if (length % blockLen)
+        to.buffer.set(buffer);
+      return to;
+    }
+    clone() {
+      return this._cloneInto();
+    }
+  }
+  var SHA256_IV = /* @__PURE__ */ Uint32Array.from([
+    1779033703,
+    3144134277,
+    1013904242,
+    2773480762,
+    1359893119,
+    2600822924,
+    528734635,
+    1541459225
+  ]);
+
+  // node_modules/@noble/hashes/sha2.js
+  var SHA256_K = /* @__PURE__ */ Uint32Array.from([
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ]);
+  var SHA256_W = /* @__PURE__ */ new Uint32Array(64);
+
+  class SHA2_32B extends HashMD {
+    constructor(outputLen) {
+      super(64, outputLen, 8, false);
+    }
+    get() {
+      const { A, B, C, D, E, F, G, H } = this;
+      return [A, B, C, D, E, F, G, H];
+    }
+    set(A, B, C, D, E, F, G, H) {
+      this.A = A | 0;
+      this.B = B | 0;
+      this.C = C | 0;
+      this.D = D | 0;
+      this.E = E | 0;
+      this.F = F | 0;
+      this.G = G | 0;
+      this.H = H | 0;
+    }
+    process(view, offset) {
+      for (let i = 0;i < 16; i++, offset += 4)
+        SHA256_W[i] = view.getUint32(offset, false);
+      for (let i = 16;i < 64; i++) {
+        const W15 = SHA256_W[i - 15];
+        const W2 = SHA256_W[i - 2];
+        const s0 = rotr(W15, 7) ^ rotr(W15, 18) ^ W15 >>> 3;
+        const s1 = rotr(W2, 17) ^ rotr(W2, 19) ^ W2 >>> 10;
+        SHA256_W[i] = s1 + SHA256_W[i - 7] + s0 + SHA256_W[i - 16] | 0;
+      }
+      let { A, B, C, D, E, F, G, H } = this;
+      for (let i = 0;i < 64; i++) {
+        const sigma1 = rotr(E, 6) ^ rotr(E, 11) ^ rotr(E, 25);
+        const T1 = H + sigma1 + Chi(E, F, G) + SHA256_K[i] + SHA256_W[i] | 0;
+        const sigma0 = rotr(A, 2) ^ rotr(A, 13) ^ rotr(A, 22);
+        const T2 = sigma0 + Maj(A, B, C) | 0;
+        H = G;
+        G = F;
+        F = E;
+        E = D + T1 | 0;
+        D = C;
+        C = B;
+        B = A;
+        A = T1 + T2 | 0;
+      }
+      A = A + this.A | 0;
+      B = B + this.B | 0;
+      C = C + this.C | 0;
+      D = D + this.D | 0;
+      E = E + this.E | 0;
+      F = F + this.F | 0;
+      G = G + this.G | 0;
+      H = H + this.H | 0;
+      this.set(A, B, C, D, E, F, G, H);
+    }
+    roundClean() {
+      clean(SHA256_W);
+    }
+    destroy() {
+      this.set(0, 0, 0, 0, 0, 0, 0, 0);
+      clean(this.buffer);
+    }
+  }
+
+  class _SHA256 extends SHA2_32B {
+    A = SHA256_IV[0] | 0;
+    B = SHA256_IV[1] | 0;
+    C = SHA256_IV[2] | 0;
+    D = SHA256_IV[3] | 0;
+    E = SHA256_IV[4] | 0;
+    F = SHA256_IV[5] | 0;
+    G = SHA256_IV[6] | 0;
+    H = SHA256_IV[7] | 0;
+    constructor() {
+      super(32);
+    }
+  }
+  var sha256 = /* @__PURE__ */ createHasher(() => new _SHA256, /* @__PURE__ */ oidNist(1));
+
+  // src/platform-crypto.ts
+  async function sha2562(bytes) {
+    return Array.from(sha256(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  // src/dvs2/ext/tables/range.ts
+  var DVS_RANGE_CONFIG_SQL = `CREATE TABLE IF NOT EXISTS "_dvs_config" (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  snapshotInterval INTEGER NOT NULL CHECK (typeof(snapshotInterval) = 'integer' AND snapshotInterval > 0),
+  lastId INTEGER NOT NULL CHECK (typeof(lastId) = 'integer' AND lastId >= -1))`;
+  var DVS_VERSIONS_SQL = `CREATE TABLE IF NOT EXISTS "_dvs_versions" (
+  id INTEGER PRIMARY KEY, fid BLOB NOT NULL UNIQUE CHECK (typeof(fid) = 'blob' AND length(fid) = 16))`;
+  function rangeTableName(name) {
+    return "_dvs_range_" + name;
+  }
+  function createRangeSql(name) {
+    return `CREATE TABLE IF NOT EXISTS ${quoteIdentifier(rangeTableName(name))} (
+    start INTEGER NOT NULL, end INTEGER NOT NULL CHECK (end > start),
+    rid BLOB NOT NULL CHECK (typeof(rid) = 'blob' AND length(rid) = 16),
+    PRIMARY KEY (start,rid)) WITHOUT ROWID`;
+  }
+  function createIndexViewSql(name, interval) {
+    return `CREATE VIEW IF NOT EXISTS ${quoteIdentifier(indexTableName(name))} AS
+    ${rangeIndexQuery(name, interval)}`;
+  }
+  function rangeIndexQuery(name, interval) {
+    return `SELECT v.fid, r.rid FROM _dvs_versions AS v JOIN ${quoteIdentifier(rangeTableName(name))} AS r
+      ON r.start BETWEEN (v.id / ${interval}) * ${interval} AND v.id AND r.end > v.id`;
+  }
+  var segmentEnd = "(lastId / snapshotInterval + 1) * snapshotInterval";
+  var nextBase = `CASE WHEN lastId < 0 THEN 0 ELSE ${segmentEnd} END`;
+
+  // src/dvs2/ext/tables/worldbook.ts
+  var import_semver = __toESM(require_semver2(), 1);
+  function strictVersion(version) {
+    const parsed = import_semver.parse(version, { loose: false });
+    if (!parsed || `${parsed.version}${parsed.build.length ? `+${parsed.build.join(".")}` : ""}` !== version)
+      throw new Error(`DVS DDL 版本必须是完整 SemVer major.minor.patch：${version}`);
+    return version;
+  }
+
+  // src/dvs2/ids.ts
+  function identifierBytes2(value) {
+    if (!ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== "[object Uint8Array]" || value.byteLength !== 16)
+      throw new Error("DVS 标识必须是 16 字节 BLOB。");
+    return new Uint8Array(value);
+  }
+
+  // src/scoped-database-repair-rules.ts
+  var scopedValueKey = (value) => JSON.stringify(value, (_key, cell) => cell instanceof Uint8Array ? { bytes: Array.from(cell) } : cell);
+  var reason = (code, object) => ({ code, ...object ? { object } : {} });
+  var sameRows = (a, b) => scopedValueKey(a.map(scopedValueKey).sort()) === scopedValueKey(b.map(scopedValueKey).sort());
+  var project = (table, columns) => columns.every((column) => table.columns.includes(column)) ? table.rows.map((row) => columns.map((column) => row[table.columns.indexOf(column)])) : table.rows.length ? undefined : [];
+  var unique = (rows) => [...new Map(rows.map((row) => [scopedValueKey(row), row])).values()];
+  function helperMetadataIdentities(table) {
+    const identities = new Map;
+    for (const row of table ? project(table, ["key", "value"]) ?? [] : []) {
+      if (row[0] !== "identity" || typeof row[1] !== "string")
+        continue;
+      try {
+        const value = JSON.parse(row[1]);
+        if (!value || typeof value !== "object" || !isUuid(value.charDbId))
+          continue;
+        let identity;
+        if (value.scope === "char" && value.chatDbId === undefined)
+          identity = { scope: "char", charDbId: value.charDbId };
+        else if (value.scope === "chat" && isUuid(value.chatDbId))
+          identity = { scope: "chat", charDbId: value.charDbId, chatDbId: value.chatDbId };
+        else
+          continue;
+        identities.set(scopedValueKey(identity), identity);
+      } catch {}
+    }
+    return [...identities.values()].sort((a, b) => scopedValueKey(a).localeCompare(scopedValueKey(b)));
+  }
+  var validIdentifier = (value) => {
+    try {
+      identifierBytes2(value);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  function decideHelperMetadata(table, identity) {
+    const expected = JSON.stringify(identity);
+    if (!table)
+      return { kind: "repair", rows: [["identity", expected]], reasons: [reason("restore-identity", "__stsh_meta")] };
+    const rows = project(table, ["key", "value"]);
+    if (!rows)
+      return { kind: "blocked", rows: [], reasons: [reason("metadata-columns-unavailable", table.name)] };
+    const values = new Map, nullKeys = [];
+    for (const row of rows) {
+      if (row[0] !== null && typeof row[0] !== "string" || typeof row[1] !== "string")
+        return { kind: "blocked", rows: [], reasons: [reason("metadata-value-unavailable", table.name)] };
+      if (row[0] === null) {
+        nullKeys.push(row);
+        continue;
+      }
+      const old = values.get(row[0]);
+      if (old && old[1] !== row[1]) {
+        if (row[0] !== "identity")
+          return { kind: "blocked", rows: [], reasons: [reason("metadata-conflict", table.name)] };
+        values.set("identity", ["identity", expected]);
+      } else
+        values.set(row[0], row);
+    }
+    const old = values.get("identity");
+    let parsed;
+    try {
+      const value = old ? JSON.parse(old[1]) : undefined;
+      if (value && typeof value === "object" && !Array.isArray(value))
+        parsed = value;
+    } catch {}
+    const matches = parsed?.scope === identity.scope && parsed.charDbId === identity.charDbId && parsed.chatDbId === identity.chatDbId;
+    if (!matches) {
+      const next = { ...parsed, ...identity };
+      if (identity.scope === "char")
+        delete next.chatDbId;
+      values.set("identity", ["identity", JSON.stringify(next)]);
+    }
+    const retained = [...values.values(), ...nullKeys];
+    const changed = !table.matches || !sameRows(rows, retained);
+    return {
+      kind: changed ? "repair" : "none",
+      rows: retained,
+      reasons: changed ? [reason("restore-identity", table.name)] : []
+    };
+  }
+  function decideDvsVersion(table) {
+    const rows = table ? project(table, ["singleton", "version"]) : undefined;
+    if (!rows?.length)
+      return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-lost", "_dvs_version")] };
+    const versions = new Set;
+    for (const row of rows) {
+      try {
+        if (typeof row[1] !== "string")
+          throw Error();
+        strictVersion(row[1]);
+        versions.add(row[1]);
+      } catch {
+        return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-lost", "_dvs_version")] };
+      }
+    }
+    if (versions.size !== 1)
+      return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-conflict", "_dvs_version")] };
+    const retained = [[1, [...versions][0]]], changed = !table.matches || !sameRows(rows, retained);
+    return {
+      kind: changed ? "repair" : "none",
+      rows: retained,
+      reasons: changed ? [reason("rebuild-dvs-table", "_dvs_version")] : []
+    };
+  }
+  function decideDvsCounter(table) {
+    const rows = table ? project(table, ["singleton", "successful_updates"]) : undefined;
+    const valid = rows?.every((row) => row[0] === 1 && typeof row[1] === "number" && Number.isSafeInteger(row[1]) && row[1] >= 0);
+    const distinct = rows ? unique(rows) : [];
+    const retained = valid && distinct.length === 1 ? distinct : [[1, 0]];
+    const changed = !table?.matches || !rows || !sameRows(rows, retained);
+    return {
+      kind: changed ? "repair" : "none",
+      rows: retained,
+      reasons: changed ? [reason(valid && distinct.length === 1 ? "rebuild-dvs-table" : "reset-gc-counter", "_dvs_gc_counter")] : []
+    };
+  }
+  function normalizeDvsIndex(rows, entities, useVersion = true) {
+    const rids = new Set(entities.rids.filter(validIdentifier).map(scopedValueKey));
+    const retained = unique(rows.filter((row) => (useVersion ? validIdentifier(row[0]) : row[0] === 0 || row[0] === 128) && validIdentifier(row[1]) && (entities.state !== "known" || rids.has(scopedValueKey(row[1])))));
+    return { rows: retained, removed: rows.length - retained.length };
+  }
+  function decideDvsTables(facts) {
+    const result = { kind: "none", repairs: [], reasons: [] };
+    const dvs = facts.objects.filter((object) => object.name.startsWith("_dvs_"));
+    if (!dvs.length)
+      return result;
+    if (facts.rangeStructure?.invalidObject)
+      return {
+        kind: "blocked",
+        repairs: [],
+        reasons: [reason("unknown-dvs-structure", facts.rangeStructure.invalidObject)]
+      };
+    if (dvs.some((object) => object.type === "table" && !["_dvs_version", "_dvs_gc_counter", "_dvs_ext_version", "_dvs_pending_init"].includes(object.name) && !(facts.rangeStructure && (["_dvs_config", "_dvs_versions"].includes(object.name) || object.name.startsWith("_dvs_range_"))) && !object.name.startsWith("_dvs_index_")))
+      return { kind: "blocked", repairs: [], reasons: [reason("unknown-dvs-structure")] };
+    for (const name of facts.expectedIndexes)
+      if (!facts.tables.some((table) => table.name === name) && !(facts.rangeStructure && dvs.some((object) => object.name === name && object.type === "view")))
+        return { kind: "reset-required", repairs: [], reasons: [reason("dvs-index-history-lost", name)] };
+    for (const [name, columns, decide] of [
+      ["_dvs_version", ["singleton", "version"], decideDvsVersion],
+      ["_dvs_gc_counter", ["singleton", "successful_updates"], decideDvsCounter]
+    ]) {
+      const decision = decide(facts.tables.find((table) => table.name === name));
+      result.reasons.push(...decision.reasons);
+      if (decision.kind === "reset-required" || decision.kind === "blocked")
+        return { kind: decision.kind, repairs: [], reasons: result.reasons };
+      if (decision.kind === "repair")
+        result.repairs.push({ name, columns, rows: decision.rows });
+    }
+    const ext = facts.tables.find((table) => table.name === "_dvs_ext_version");
+    if (ext && !ext.matches) {
+      const rows = project(ext, ["key", "version"]);
+      if (!rows || rows.some(([key, version]) => typeof key !== "string" || !key || typeof version !== "string") || new Set(rows.map((row) => row[0])).size !== rows.length)
+        return { kind: "blocked", repairs: [], reasons: [reason("dvs-version-conflict", ext.name)] };
+      result.repairs.push({ name: ext.name, columns: ["key", "version"], rows });
+      result.reasons.push(reason("rebuild-dvs-table", ext.name));
+    }
+    for (const table of facts.tables.filter((table) => table.name.startsWith("_dvs_index_"))) {
+      if (facts.rangeStructure && table.useVersion !== false)
+        return { kind: "blocked", repairs: [], reasons: [reason("unknown-dvs-structure", table.name)] };
+      const rows = project(table, ["fid", "rid"]);
+      if (!rows)
+        return {
+          kind: "reset-required",
+          repairs: [],
+          reasons: [...result.reasons, reason("dvs-index-history-lost", table.name)]
+        };
+      const business = facts.tables.find((candidate) => candidate.name === table.name.slice("_dvs_index_".length));
+      const ridColumn = business?.columns.indexOf("rid") ?? -1;
+      const normalized = normalizeDvsIndex(rows, {
+        state: business && ridColumn >= 0 ? "known" : "unknown",
+        rids: business && ridColumn >= 0 ? business.rows.map((row) => row[ridColumn]) : []
+      }, table.useVersion);
+      if (!table.matches || !sameRows(rows, normalized.rows)) {
+        result.repairs.push({ name: table.name, columns: ["fid", "rid"], rows: normalized.rows });
+        result.reasons.push(reason(normalized.removed ? "remove-invalid-dvs-records" : "rebuild-dvs-table", table.name));
+      }
+    }
+    result.kind = result.repairs.length ? "repair" : "none";
+    return result;
+  }
+  function decideScopedRepair(facts, identity, options = {}) {
+    if (facts.readFailure)
+      return {
+        kind: facts.readFailure === "database" ? "reset-required" : "blocked",
+        repairs: [],
+        reasons: [reason(facts.readFailure === "database" ? "sqlite-unreadable" : "file-unreadable")]
+      };
+    const wrongObject = facts.objects.find((object) => (object.name === "__stsh_meta" || object.name === "_dvs_version" || object.name === "_dvs_ext_version" || object.name === "_dvs_gc_counter" || object.name.startsWith("_dvs_index_")) && object.type !== "table" && !(facts.rangeStructure && object.type === "view" && object.name.startsWith("_dvs_index_")) && object.sql !== null);
+    if (wrongObject)
+      return { kind: "blocked", repairs: [], reasons: [reason("object-kind", wrongObject.name)] };
+    const meta = facts.tables.find((table) => table.name === "__stsh_meta");
+    const metadata = !meta && options.requireIdentity === false ? { kind: "none", rows: [], reasons: [] } : decideHelperMetadata(meta, identity);
+    if (metadata.kind === "blocked")
+      return { kind: "blocked", repairs: [], reasons: metadata.reasons };
+    const dvs = decideDvsTables(facts);
+    if (dvs.kind === "blocked" || dvs.kind === "reset-required")
+      return dvs;
+    const repairs = [
+      ...metadata.kind === "repair" ? [{ name: "__stsh_meta", columns: ["key", "value"], rows: metadata.rows }] : [],
+      ...dvs.repairs
+    ];
+    for (const repair of repairs) {
+      const table = facts.tables.find((table) => table.name === repair.name);
+      if (table?.columns.some((column) => !repair.columns.includes(column)))
+        return { kind: "blocked", repairs: [], reasons: [reason("extra-columns", repair.name)] };
+      const dependency = facts.externalForeignKeys.find((ref) => ref.parent === repair.name);
+      if (dependency)
+        return { kind: "blocked", repairs: [], reasons: [reason("external-foreign-key", dependency.table)] };
+    }
+    return { kind: repairs.length ? "repair" : "none", repairs, reasons: [...metadata.reasons, ...dvs.reasons] };
+  }
+
+  // src/worker/scoped-database-repair.ts
+  var quote2 = (value) => `"${value.replaceAll('"', '""')}"`;
+  async function inspectDvsRangeStructure(db, objects) {
+    const ranges = objects.filter((object) => object.name.startsWith("_dvs_range_"));
+    const views = objects.filter((object) => object.type === "view" && object.name.startsWith("_dvs_index_"));
+    const config = objects.find((object) => object.name === "_dvs_config");
+    const versions = objects.find((object) => object.name === "_dvs_versions");
+    if (!config && !versions && !ranges.length && !views.length)
+      return;
+    if (config?.type !== "table" || !config.sql || !sameDefinition(config.sql, DVS_RANGE_CONFIG_SQL))
+      return { invalidObject: "_dvs_config" };
+    if (versions?.type !== "table" || !versions.sql || !sameDefinition(versions.sql, DVS_VERSIONS_SQL))
+      return { invalidObject: "_dvs_versions" };
+    const rows = (await db.query({ sql: "SELECT singleton,snapshotInterval,lastId FROM _dvs_config" })).rows;
+    const [singleton, interval, lastId] = rows[0] ?? [];
+    if (rows.length !== 1 || singleton !== 1 || typeof interval !== "number" || !Number.isSafeInteger(interval) || interval < 1 || typeof lastId !== "number" || !Number.isSafeInteger(lastId) || lastId < -1)
+      return { invalidObject: "_dvs_config" };
+    for (const range of ranges) {
+      const name = range.name.slice("_dvs_range_".length);
+      if (range.type !== "table" || !range.sql || !sameDefinition(range.sql, createRangeSql(name)))
+        return { invalidObject: range.name };
+      const view = views.find((view) => view.name === `_dvs_index_${name}`);
+      if (!view?.sql || !sameDefinition(view.sql, createIndexViewSql(name, interval).replace("IF NOT EXISTS ", "")))
+        return { invalidObject: `_dvs_index_${name}` };
+    }
+    for (const view of views) {
+      const rangeName = `_dvs_range_${view.name.slice("_dvs_index_".length)}`;
+      if (!ranges.some((range) => range.name === rangeName))
+        return { invalidObject: rangeName };
+    }
+    return {};
+  }
+  function definition(name, useVersion = true) {
+    if (name === "__stsh_meta")
+      return { sql: SCOPED_META_TABLE_SQL, columns: ["key", "value"] };
+    if (name === "_dvs_ext_version")
+      return { sql: DVS_EXT_VERSION_TABLE_SQL, columns: ["key", "version"] };
+    if (name === "_dvs_version")
+      return { sql: DVS_VERSION_TABLE_SQL, columns: ["singleton", "version"] };
+    if (name === "_dvs_gc_counter")
+      return { sql: DVS_GC_COUNTER_TABLE_SQL, columns: ["singleton", "successful_updates"] };
+    if (name.startsWith("_dvs_index_"))
+      return { sql: createIndexSql(name.slice("_dvs_index_".length), useVersion), columns: ["fid", "rid"] };
+  }
+  function validateIdentity(identity, options) {
+    if (!identity || !["char", "chat"].includes(identity.scope) || !isUuid(identity.charDbId) || (identity.scope === "chat" ? !isUuid(identity.chatDbId) : identity.chatDbId !== undefined) || options.expectedIndexes?.some((name) => typeof name !== "string" || !name.startsWith("_dvs_index_") || name.length < 12 || name.includes("\x00")))
+      throw new ServiceError({
+        code: "INVALID_REQUEST",
+        message: "单库修复需要固定角色／聊天身份和有效的已有索引声明。"
+      });
+  }
+  async function readScopedRepairFacts(db, options = {}) {
+    const facts = {
+      tables: [],
+      objects: [],
+      expectedIndexes: [...new Set(options.expectedIndexes ?? [])].sort(),
+      externalForeignKeys: [],
+      diagnostics: []
+    };
+    try {
+      if (db.availability !== "ready")
+        throw new ServiceError({ code: "LOAD_FAILED", message: "数据库尚未正常打开。" });
+      await db.assertFileExisting();
+      facts.objects = (await db.query({ sql: "SELECT name,type,tbl_name,sql FROM sqlite_master ORDER BY type,name" })).rows.map((row) => ({
+        name: String(row[0]),
+        type: String(row[1]),
+        table: String(row[2]),
+        sql: row[3] === null ? null : String(row[3])
+      }));
+      const rangeStructure = await inspectDvsRangeStructure(db, facts.objects);
+      if (rangeStructure)
+        facts.rangeStructure = rangeStructure;
+      for (const object of facts.objects.filter((object) => object.type === "table" && !object.name.startsWith("sqlite_"))) {
+        try {
+          const fields = (await db.query({ sql: "SELECT name,type FROM pragma_table_xinfo(?) ORDER BY cid", binds: [object.name] })).rows;
+          const columns = fields.map((row) => String(row[0]));
+          const useVersion = object.name.startsWith("_dvs_index_") ? String(fields.find((row) => row[0] === "fid")?.[1]).toUpperCase() !== "INTEGER" : undefined;
+          const rows = (await db.query({ sql: `SELECT ${columns.map(quote2).join(",")} FROM ${quote2(object.name)}` })).rows;
+          rows.sort((a, b) => scopedValueKey(a).localeCompare(scopedValueKey(b)));
+          const expected = definition(object.name, useVersion);
+          facts.tables.push({
+            ...object,
+            columns,
+            rows,
+            ...useVersion !== undefined ? { useVersion } : {},
+            ...expected ? {
+              expectedColumns: expected.columns,
+              matches: object.sql !== null && sameDefinition(object.sql, expected.sql)
+            } : {}
+          });
+          const refs = (await db.query({ sql: 'SELECT "table" FROM pragma_foreign_key_list(?)', binds: [object.name] })).rows;
+          for (const row of refs)
+            if (definition(String(row[0])))
+              facts.externalForeignKeys.push({ table: object.name, parent: String(row[0]) });
+        } catch (error) {
+          facts.readFailure = "read";
+          facts.diagnostics.push({ object: object.name, error: errorData(error) });
+        }
+      }
+    } catch (error) {
+      facts.readFailure = db.loadFailureStage === "database" ? "database" : "read";
+      facts.diagnostics.push({ object: "database", error: errorData(error) });
+    }
+    return facts;
+  }
+  async function evidence(facts, identity, options) {
+    return sha2562(new TextEncoder().encode(scopedValueKey({ facts, identity, requireIdentity: options.requireIdentity !== false })));
+  }
+  async function inspect(db, identity, options) {
+    validateIdentity(identity, options);
+    const facts = await readScopedRepairFacts(db, options), decision = decideScopedRepair(facts, identity, options);
+    const plan = {
+      kind: decision.kind,
+      evidence: await evidence(facts, identity, options),
+      objects: [
+        ...new Set([
+          ...decision.repairs.map((repair) => repair.name),
+          ...decision.reasons.flatMap((reason) => reason.object ? [reason.object] : [])
+        ])
+      ],
+      reasons: decision.reasons,
+      identities: helperMetadataIdentities(facts.tables.find((table) => table.name === "__stsh_meta")),
+      ...facts.diagnostics.length ? { diagnostics: facts.diagnostics } : {}
+    };
+    return { facts, decision, plan };
+  }
+  async function inspectScopedRepair(db, identity, options = {}) {
+    return (await inspect(db, identity, options)).plan;
+  }
+  function guard2(sql, binds = []) {
+    return {
+      sql: `INSERT INTO temp.__stsh_scoped_repair_guard(value) SELECT CASE WHEN (${sql}) THEN 1 ELSE 0 END`,
+      binds
+    };
+  }
+  function guardRows(name, columns, rows) {
+    const groups = new Map;
+    for (const row of rows) {
+      const key = scopedValueKey(row), old = groups.get(key);
+      if (old)
+        old.count++;
+      else
+        groups.set(key, { row, count: 1 });
+    }
+    return [
+      guard2(`SELECT count(*)=? FROM ${quote2(name)}`, [rows.length]),
+      ...[...groups.values()].map(({ row, count }) => guard2(`SELECT count(*)=? FROM ${quote2(name)} WHERE ${columns.map((column) => `typeof(${quote2(column)})=typeof(?) AND quote(${quote2(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
+    ];
+  }
+  function createTable(name, asName, useVersion = true) {
+    const original = definition(name, useVersion).sql.replace("IF NOT EXISTS ", "");
+    const sql = original.replace(`CREATE TABLE ${name === "__stsh_meta" ? name : quote2(name)} `, () => `CREATE TABLE ${quote2(asName)} `);
+    return { sql };
+  }
+  function compileRepairs(facts, repairs) {
+    const commands = [
+      { sql: "CREATE TEMP TABLE __stsh_scoped_repair_guard(value INTEGER NOT NULL CHECK(value=1))" }
+    ];
+    commands.push(guard2("SELECT count(*)=? FROM sqlite_master", [facts.objects.length]));
+    for (const object of facts.objects)
+      commands.push(guard2("SELECT count(*)=1 FROM sqlite_master WHERE name=? AND type=? AND tbl_name=? AND sql IS ?", [
+        object.name,
+        object.type,
+        object.table,
+        object.sql
+      ]));
+    for (const table of facts.tables)
+      commands.push(...guardRows(table.name, table.columns, table.rows));
+    const copies = repairs.map((repair, index) => ({ ...repair, copy: `__stsh_scoped_copy_${index}` }));
+    for (const repair of copies) {
+      commands.push(createTable(repair.name, repair.copy, facts.tables.find((table) => table.name === repair.name)?.useVersion));
+      for (const row of repair.rows)
+        commands.push({
+          sql: `INSERT INTO ${quote2(repair.copy)}(${repair.columns.map(quote2).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
+          binds: row
+        });
+      commands.push(...guardRows(repair.copy, repair.columns, repair.rows));
+    }
+    for (const repair of copies) {
+      if (facts.tables.some((table) => table.name === repair.name))
+        commands.push({ sql: `DROP TABLE ${quote2(repair.name)}` });
+      commands.push(createTable(repair.name, repair.name, facts.tables.find((table) => table.name === repair.name)?.useVersion), {
+        sql: `INSERT INTO ${quote2(repair.name)}(${repair.columns.map(quote2).join(",")}) SELECT ${repair.columns.map(quote2).join(",")} FROM ${quote2(repair.copy)}`
+      });
+      const extensions = facts.objects.filter((object) => object.table === repair.name && object.sql && ["index", "trigger"].includes(object.type));
+      for (const object of extensions)
+        commands.push({ sql: object.sql });
+      commands.push(...guardRows(repair.name, repair.columns, repair.rows));
+    }
+    for (const table of facts.tables.filter((table) => !repairs.some((repair) => repair.name === table.name)))
+      commands.push(...guardRows(table.name, table.columns, table.rows));
+    for (const repair of copies)
+      commands.push({ sql: `DROP TABLE ${quote2(repair.copy)}` });
+    commands.push({ sql: "DROP TABLE temp.__stsh_scoped_repair_guard" });
+    return commands;
+  }
+  function verifyRetainedTables(before, after, repairs) {
+    const expectedTables = [
+      ...before.tables.filter((table) => !repairs.some((repair) => repair.name === table.name)),
+      ...repairs
+    ];
+    for (const table of expectedTables) {
+      const { rows: expectedRows, columns: expectedColumns } = table;
+      const actual = after.tables.find((actual) => actual.name === table.name);
+      if (!actual || scopedValueKey(actual.columns) !== scopedValueKey(expectedColumns) || scopedValueKey(actual.rows.map(scopedValueKey).sort()) !== scopedValueKey(expectedRows.map(scopedValueKey).sort()))
+        throw new ServiceError({
+          code: "RESULT_UNCONFIRMED",
+          resultState: "unconfirmed",
+          message: "数据库已保存，但保留内容读回不一致。请重新扫描。"
+        });
+    }
+    for (const object of before.objects.filter((object) => object.sql !== null && !repairs.some((repair) => repair.name === object.name))) {
+      const actual = after.objects.find((actual) => actual.name === object.name && actual.type === object.type);
+      if (!actual || actual.sql !== object.sql)
+        throw new ServiceError({
+          code: "RESULT_UNCONFIRMED",
+          resultState: "unconfirmed",
+          message: "数据库已保存，但用户索引、触发器或视图未能读回确认。请重新扫描。"
+        });
+    }
+  }
+  async function applyScopedRepair(db, request, options = {}) {
+    const current = await inspect(db, request.identity, options);
+    if (current.plan.evidence !== request.expected?.evidence)
+      return { status: "skipped", plan: current.plan };
+    if (current.plan.kind === "none")
+      return { status: "unchanged", plan: current.plan };
+    if (current.plan.kind !== "repair")
+      return { status: current.plan.kind, plan: current.plan };
+    await db.transaction(compileRepairs(current.facts, current.decision.repairs), undefined, { management: true });
+    await db.refresh();
+    const saved = await inspect(db, request.identity, options);
+    if (saved.plan.kind !== "none") {
+      const original = saved.plan.diagnostics?.[0]?.error;
+      throw new ServiceError({
+        ...original,
+        code: "RESULT_UNCONFIRMED",
+        resultState: "unconfirmed",
+        message: "数据库已保存，但修复读回未通过。请重新扫描。",
+        ...original ? { causeError: original.causeError ?? { name: "ReadbackError", message: original.message } } : {}
+      });
+    }
+    verifyRetainedTables(current.facts, saved.facts, current.decision.repairs);
+    return { status: "repaired", plan: saved.plan };
   }
 
   // src/storage-database.ts
@@ -4929,10 +5799,13 @@
     try {
       await db.openExisting();
       const rows = async (sql, binds = []) => (await db.query({ sql, binds })).rows;
-      const tables = new Map((await rows("SELECT name,sql FROM sqlite_master WHERE type='table'")).map((row) => [
-        String(row[0]),
-        String(row[1])
-      ]));
+      const objects = (await rows("SELECT name,type,tbl_name,sql FROM sqlite_master WHERE type IN ('table','view')")).map((row) => ({
+        name: String(row[0]),
+        type: String(row[1]),
+        table: String(row[2]),
+        sql: row[3] === null ? null : String(row[3])
+      }));
+      const tables = new Map(objects.filter((object) => object.type === "table" && object.sql !== null).map((object) => [object.name, object.sql]));
       const meta = tables.get("__stsh_meta");
       if (meta !== undefined) {
         result.meta = sameDefinition(meta, SCOPED_META_TABLE_SQL) ? "valid" : "invalid";
@@ -4950,7 +5823,10 @@
           result.identity = "invalid";
         }
       }
-      if ([...tables.keys()].some((name) => name.startsWith("_dvs_"))) {
+      if (objects.some((object) => object.name.startsWith("_dvs_"))) {
+        const rangeStructure = await inspectDvsRangeStructure(db, objects);
+        if (rangeStructure?.invalidObject)
+          result.dvs.push(`DVS 区间索引结构 ${rangeStructure.invalidObject} 缺失或定义、配置不正确。`);
         for (const [name, sql] of [
           ["_dvs_version", DVS_VERSION_TABLE_SQL],
           ["_dvs_gc_counter", DVS_GC_COUNTER_TABLE_SQL]
@@ -4964,9 +5840,17 @@
         const extVersion = tables.get("_dvs_ext_version");
         if (extVersion !== undefined && !sameDefinition(extVersion, DVS_EXT_VERSION_TABLE_SQL))
           result.dvs.push("DVS 系统表 _dvs_ext_version 的定义与当前版本不同。");
-        for (const [name, sql] of tables)
-          if (name.startsWith("_dvs_index_") && !sameDefinition(sql, createIndexSql(name.slice("_dvs_index_".length))) && !sameDefinition(sql, createIndexSql(name.slice("_dvs_index_".length), false)))
+        for (const [name, sql] of tables) {
+          if (!name.startsWith("_dvs_index_"))
+            continue;
+          const businessName = name.slice("_dvs_index_".length);
+          if (sameDefinition(sql, createIndexSql(businessName))) {
+            if (rangeStructure)
+              result.dvs.push(`DVS 区间库中存在旧历史索引表 ${name}。`);
+          } else if (!sameDefinition(sql, createIndexSql(businessName, false))) {
             result.dvs.push(`DVS 索引表 ${name} 的定义与当前版本不同。`);
+          }
+        }
       }
     } catch (error) {
       result.status = "unknown";
@@ -5496,324 +6380,6 @@
     }
   }
 
-  // node_modules/@noble/hashes/utils.js
-  /*! noble-hashes - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-  function isBytes(a) {
-    return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array";
-  }
-  function abytes(value, length, title = "") {
-    const bytes = isBytes(value);
-    const len = value?.length;
-    const needsLen = length !== undefined;
-    if (!bytes || needsLen && len !== length) {
-      const prefix = title && `"${title}" `;
-      const ofLen = needsLen ? ` of length ${length}` : "";
-      const got = bytes ? `length=${len}` : `type=${typeof value}`;
-      throw new Error(prefix + "expected Uint8Array" + ofLen + ", got " + got);
-    }
-    return value;
-  }
-  function aexists(instance, checkFinished = true) {
-    if (instance.destroyed)
-      throw new Error("Hash instance has been destroyed");
-    if (checkFinished && instance.finished)
-      throw new Error("Hash#digest() has already been called");
-  }
-  function aoutput(out, instance) {
-    abytes(out, undefined, "digestInto() output");
-    const min = instance.outputLen;
-    if (out.length < min) {
-      throw new Error('"digestInto() output" expected to be of length >=' + min);
-    }
-  }
-  function clean(...arrays) {
-    for (let i = 0;i < arrays.length; i++) {
-      arrays[i].fill(0);
-    }
-  }
-  function createView(arr) {
-    return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
-  }
-  function rotr(word, shift) {
-    return word << 32 - shift | word >>> shift;
-  }
-  function createHasher(hashCons, info = {}) {
-    const hashC = (msg, opts) => hashCons(opts).update(msg).digest();
-    const tmp = hashCons(undefined);
-    hashC.outputLen = tmp.outputLen;
-    hashC.blockLen = tmp.blockLen;
-    hashC.create = (opts) => hashCons(opts);
-    Object.assign(hashC, info);
-    return Object.freeze(hashC);
-  }
-  var oidNist = (suffix) => ({
-    oid: Uint8Array.from([6, 9, 96, 134, 72, 1, 101, 3, 4, 2, suffix])
-  });
-
-  // node_modules/@noble/hashes/_md.js
-  function Chi(a, b, c) {
-    return a & b ^ ~a & c;
-  }
-  function Maj(a, b, c) {
-    return a & b ^ a & c ^ b & c;
-  }
-
-  class HashMD {
-    blockLen;
-    outputLen;
-    padOffset;
-    isLE;
-    buffer;
-    view;
-    finished = false;
-    length = 0;
-    pos = 0;
-    destroyed = false;
-    constructor(blockLen, outputLen, padOffset, isLE) {
-      this.blockLen = blockLen;
-      this.outputLen = outputLen;
-      this.padOffset = padOffset;
-      this.isLE = isLE;
-      this.buffer = new Uint8Array(blockLen);
-      this.view = createView(this.buffer);
-    }
-    update(data) {
-      aexists(this);
-      abytes(data);
-      const { view, buffer, blockLen } = this;
-      const len = data.length;
-      for (let pos = 0;pos < len; ) {
-        const take = Math.min(blockLen - this.pos, len - pos);
-        if (take === blockLen) {
-          const dataView = createView(data);
-          for (;blockLen <= len - pos; pos += blockLen)
-            this.process(dataView, pos);
-          continue;
-        }
-        buffer.set(data.subarray(pos, pos + take), this.pos);
-        this.pos += take;
-        pos += take;
-        if (this.pos === blockLen) {
-          this.process(view, 0);
-          this.pos = 0;
-        }
-      }
-      this.length += data.length;
-      this.roundClean();
-      return this;
-    }
-    digestInto(out) {
-      aexists(this);
-      aoutput(out, this);
-      this.finished = true;
-      const { buffer, view, blockLen, isLE } = this;
-      let { pos } = this;
-      buffer[pos++] = 128;
-      clean(this.buffer.subarray(pos));
-      if (this.padOffset > blockLen - pos) {
-        this.process(view, 0);
-        pos = 0;
-      }
-      for (let i = pos;i < blockLen; i++)
-        buffer[i] = 0;
-      view.setBigUint64(blockLen - 8, BigInt(this.length * 8), isLE);
-      this.process(view, 0);
-      const oview = createView(out);
-      const len = this.outputLen;
-      if (len % 4)
-        throw new Error("_sha2: outputLen must be aligned to 32bit");
-      const outLen = len / 4;
-      const state = this.get();
-      if (outLen > state.length)
-        throw new Error("_sha2: outputLen bigger than state");
-      for (let i = 0;i < outLen; i++)
-        oview.setUint32(4 * i, state[i], isLE);
-    }
-    digest() {
-      const { buffer, outputLen } = this;
-      this.digestInto(buffer);
-      const res = buffer.slice(0, outputLen);
-      this.destroy();
-      return res;
-    }
-    _cloneInto(to) {
-      to ||= new this.constructor;
-      to.set(...this.get());
-      const { blockLen, buffer, length, finished, destroyed, pos } = this;
-      to.destroyed = destroyed;
-      to.finished = finished;
-      to.length = length;
-      to.pos = pos;
-      if (length % blockLen)
-        to.buffer.set(buffer);
-      return to;
-    }
-    clone() {
-      return this._cloneInto();
-    }
-  }
-  var SHA256_IV = /* @__PURE__ */ Uint32Array.from([
-    1779033703,
-    3144134277,
-    1013904242,
-    2773480762,
-    1359893119,
-    2600822924,
-    528734635,
-    1541459225
-  ]);
-
-  // node_modules/@noble/hashes/sha2.js
-  var SHA256_K = /* @__PURE__ */ Uint32Array.from([
-    1116352408,
-    1899447441,
-    3049323471,
-    3921009573,
-    961987163,
-    1508970993,
-    2453635748,
-    2870763221,
-    3624381080,
-    310598401,
-    607225278,
-    1426881987,
-    1925078388,
-    2162078206,
-    2614888103,
-    3248222580,
-    3835390401,
-    4022224774,
-    264347078,
-    604807628,
-    770255983,
-    1249150122,
-    1555081692,
-    1996064986,
-    2554220882,
-    2821834349,
-    2952996808,
-    3210313671,
-    3336571891,
-    3584528711,
-    113926993,
-    338241895,
-    666307205,
-    773529912,
-    1294757372,
-    1396182291,
-    1695183700,
-    1986661051,
-    2177026350,
-    2456956037,
-    2730485921,
-    2820302411,
-    3259730800,
-    3345764771,
-    3516065817,
-    3600352804,
-    4094571909,
-    275423344,
-    430227734,
-    506948616,
-    659060556,
-    883997877,
-    958139571,
-    1322822218,
-    1537002063,
-    1747873779,
-    1955562222,
-    2024104815,
-    2227730452,
-    2361852424,
-    2428436474,
-    2756734187,
-    3204031479,
-    3329325298
-  ]);
-  var SHA256_W = /* @__PURE__ */ new Uint32Array(64);
-
-  class SHA2_32B extends HashMD {
-    constructor(outputLen) {
-      super(64, outputLen, 8, false);
-    }
-    get() {
-      const { A, B, C, D, E, F, G, H } = this;
-      return [A, B, C, D, E, F, G, H];
-    }
-    set(A, B, C, D, E, F, G, H) {
-      this.A = A | 0;
-      this.B = B | 0;
-      this.C = C | 0;
-      this.D = D | 0;
-      this.E = E | 0;
-      this.F = F | 0;
-      this.G = G | 0;
-      this.H = H | 0;
-    }
-    process(view, offset) {
-      for (let i = 0;i < 16; i++, offset += 4)
-        SHA256_W[i] = view.getUint32(offset, false);
-      for (let i = 16;i < 64; i++) {
-        const W15 = SHA256_W[i - 15];
-        const W2 = SHA256_W[i - 2];
-        const s0 = rotr(W15, 7) ^ rotr(W15, 18) ^ W15 >>> 3;
-        const s1 = rotr(W2, 17) ^ rotr(W2, 19) ^ W2 >>> 10;
-        SHA256_W[i] = s1 + SHA256_W[i - 7] + s0 + SHA256_W[i - 16] | 0;
-      }
-      let { A, B, C, D, E, F, G, H } = this;
-      for (let i = 0;i < 64; i++) {
-        const sigma1 = rotr(E, 6) ^ rotr(E, 11) ^ rotr(E, 25);
-        const T1 = H + sigma1 + Chi(E, F, G) + SHA256_K[i] + SHA256_W[i] | 0;
-        const sigma0 = rotr(A, 2) ^ rotr(A, 13) ^ rotr(A, 22);
-        const T2 = sigma0 + Maj(A, B, C) | 0;
-        H = G;
-        G = F;
-        F = E;
-        E = D + T1 | 0;
-        D = C;
-        C = B;
-        B = A;
-        A = T1 + T2 | 0;
-      }
-      A = A + this.A | 0;
-      B = B + this.B | 0;
-      C = C + this.C | 0;
-      D = D + this.D | 0;
-      E = E + this.E | 0;
-      F = F + this.F | 0;
-      G = G + this.G | 0;
-      H = H + this.H | 0;
-      this.set(A, B, C, D, E, F, G, H);
-    }
-    roundClean() {
-      clean(SHA256_W);
-    }
-    destroy() {
-      this.set(0, 0, 0, 0, 0, 0, 0, 0);
-      clean(this.buffer);
-    }
-  }
-
-  class _SHA256 extends SHA2_32B {
-    A = SHA256_IV[0] | 0;
-    B = SHA256_IV[1] | 0;
-    C = SHA256_IV[2] | 0;
-    D = SHA256_IV[3] | 0;
-    E = SHA256_IV[4] | 0;
-    F = SHA256_IV[5] | 0;
-    G = SHA256_IV[6] | 0;
-    H = SHA256_IV[7] | 0;
-    constructor() {
-      super(32);
-    }
-  }
-  var sha256 = /* @__PURE__ */ createHasher(() => new _SHA256, /* @__PURE__ */ oidNist(1));
-
-  // src/platform-crypto.ts
-  async function sha2562(bytes) {
-    return Array.from(sha256(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  }
-
   // src/worker/write-errors.ts
   var invalidRequest = () => {
     throw new ServiceError({
@@ -6118,6 +6684,18 @@
           this.loaded = false;
         throw error;
       }
+    }
+    async persistedWrite(commands, beforeExecute) {
+      try {
+        const record = await this.resolve();
+        if (record.state !== "ready")
+          throw notInitialized(this.binding);
+        if (this.db.unsavedChanges)
+          await this.db.waitForMaintenanceSave();
+      } catch (error) {
+        throw new ServiceError({ ...beforeBusinessSqlError(error).data, transactionStage: "prepare" });
+      }
+      return this.db.transaction(commands, undefined, { persisted: true, beforeExecute });
     }
   }
 
@@ -7452,7 +8030,7 @@
   }
 
   // src/worker/management-repair.ts
-  var quote2 = (name) => `"${name.replaceAll('"', '""')}"`;
+  var quote3 = (name) => `"${name.replaceAll('"', '""')}"`;
   var specs = SCHEMA6.map((sql) => ({
     sql,
     name: sql.split(" ")[sql.startsWith("CREATE UNIQUE") ? 3 : 2],
@@ -7503,7 +8081,7 @@
           continue;
         try {
           const columns = (await root.query({ sql: "SELECT name FROM pragma_table_xinfo(?) ORDER BY cid", binds: [name] })).rows.map((row) => String(row[0]));
-          const rows = (await root.query({ sql: `SELECT ${columns.map(quote2).join(",")} FROM ${quote2(name)}` })).rows;
+          const rows = (await root.query({ sql: `SELECT ${columns.map(quote3).join(",")} FROM ${quote3(name)}` })).rows;
           rows.sort((a, b) => managementValueKey(a).localeCompare(managementValueKey(b)));
           facts.tables[name] = { columns, rows };
         } catch (error) {
@@ -7537,7 +8115,7 @@
   async function digest(value) {
     return sha2562(new TextEncoder().encode(managementValueKey(value)));
   }
-  async function inspect(root, options) {
+  async function inspect2(root, options) {
     const facts = await readManagementRepairFacts(root);
     let decision = decideManagementRepair(facts);
     for (const record of decision.recordsToCheck) {
@@ -7602,7 +8180,7 @@
     return { facts, decision, plan };
   }
   async function inspectManagementRepair(root, options = {}) {
-    return (await inspect(root, options)).plan;
+    return (await inspect2(root, options)).plan;
   }
   function check(sql, binds = []) {
     return { sql: `INSERT INTO temp.__stsh_repair_guard(value) SELECT CASE WHEN (${sql}) THEN 1 ELSE 0 END`, binds };
@@ -7618,7 +8196,7 @@
     }
     return [
       check(`SELECT count(*)=? FROM ${name}`, [rows.length]),
-      ...Array.from(groups.values(), ({ row, count }) => check(`SELECT count(*)=? FROM ${name} WHERE ${columns.map((column) => `typeof(${quote2(column)})=typeof(?) AND quote(${quote2(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
+      ...Array.from(groups.values(), ({ row, count }) => check(`SELECT count(*)=? FROM ${name} WHERE ${columns.map((column) => `typeof(${quote3(column)})=typeof(?) AND quote(${quote3(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
     ];
   }
   function commandsFor(facts, decision) {
@@ -7634,15 +8212,15 @@
       ]));
     for (const name of tableNames)
       if (facts.tables[name])
-        commands.push(...rowChecks(quote2(name), facts.tables[name].columns, facts.tables[name].rows));
+        commands.push(...rowChecks(quote3(name), facts.tables[name].columns, facts.tables[name].rows));
     const replacement = new Set(decision.replaceTables);
     const tempName = (name) => `${name}_repair_copy`;
     const create = (name, temporary) => {
       let sql = specs.find((spec) => spec.name === name).sql;
       if (temporary) {
-        sql = sql.replace(`CREATE TABLE ${name} `, `CREATE TABLE ${quote2(tempName(name))} `);
+        sql = sql.replace(`CREATE TABLE ${name} `, `CREATE TABLE ${quote3(tempName(name))} `);
         if (name === "__stsh_chats" && replacement.has("__stsh_roles"))
-          sql = sql.replace("REFERENCES __stsh_roles(role_id)", `REFERENCES ${quote2(tempName("__stsh_roles"))}(role_id)`);
+          sql = sql.replace("REFERENCES __stsh_roles(role_id)", `REFERENCES ${quote3(tempName("__stsh_roles"))}(role_id)`);
       }
       return { sql };
     };
@@ -7651,25 +8229,25 @@
         commands.push(create(name, true));
         for (const row of decision.rows[name])
           commands.push({
-            sql: `INSERT INTO ${quote2(tempName(name))}(${MANAGEMENT_COLUMNS[name].map(quote2).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
+            sql: `INSERT INTO ${quote3(tempName(name))}(${MANAGEMENT_COLUMNS[name].map(quote3).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
             binds: row
           });
-        commands.push(...rowChecks(quote2(tempName(name)), MANAGEMENT_COLUMNS[name], decision.rows[name]));
+        commands.push(...rowChecks(quote3(tempName(name)), MANAGEMENT_COLUMNS[name], decision.rows[name]));
       }
     const recreate = new Set(decision.recreateObjects);
     for (const object of facts.objects)
       if (object.expectedType === "view" && (replacement.size || recreate.has(object.name)) && object.type === "view")
-        commands.push({ sql: `DROP VIEW ${quote2(object.name)}` });
+        commands.push({ sql: `DROP VIEW ${quote3(object.name)}` });
     const extensions = facts.objects.filter((object) => !object.expectedType && object.sql && ["index", "trigger"].includes(object.type) && replacement.has(object.table));
     for (const name of [...tableNames].reverse())
       if (replacement.has(name) && facts.objects.some((object) => object.name === name && object.type === "table"))
-        commands.push({ sql: `DROP TABLE ${quote2(name)}` });
+        commands.push({ sql: `DROP TABLE ${quote3(name)}` });
     for (const name of tableNames)
       if (replacement.has(name)) {
         commands.push(create(name, false), {
-          sql: `INSERT INTO ${quote2(name)}(${MANAGEMENT_COLUMNS[name].map(quote2).join(",")}) SELECT ${MANAGEMENT_COLUMNS[name].map(quote2).join(",")} FROM ${quote2(tempName(name))}`
+          sql: `INSERT INTO ${quote3(name)}(${MANAGEMENT_COLUMNS[name].map(quote3).join(",")}) SELECT ${MANAGEMENT_COLUMNS[name].map(quote3).join(",")} FROM ${quote3(tempName(name))}`
         });
-        commands.push(...rowChecks(quote2(name), MANAGEMENT_COLUMNS[name], decision.rows[name]));
+        commands.push(...rowChecks(quote3(name), MANAGEMENT_COLUMNS[name], decision.rows[name]));
       }
     for (const name of ["__stsh_roles", "__stsh_chats"])
       if (replacement.has(name) && facts.sequences[name] !== undefined) {
@@ -7683,7 +8261,7 @@
       if (spec.type !== "table" && (recreate.has(spec.name) || replacement.size && spec.type === "view")) {
         const object = facts.objects.find((object) => object.name === spec.name);
         if (spec.type === "index" && object?.type === "index" && !replacement.has(object.table))
-          commands.push({ sql: `DROP INDEX ${quote2(spec.name)}` });
+          commands.push({ sql: `DROP INDEX ${quote3(spec.name)}` });
         commands.push({ sql: spec.sql });
       }
     for (const extension of extensions)
@@ -7699,12 +8277,12 @@
     commands.push(check(`SELECT count(*)=0 FROM pragma_foreign_key_check WHERE "table" IN ('__stsh_roles','__stsh_chats','__stsh_targets','__stsh_meta')`));
     for (const name of [...tableNames].reverse())
       if (replacement.has(name))
-        commands.push({ sql: `DROP TABLE ${quote2(tempName(name))}` });
+        commands.push({ sql: `DROP TABLE ${quote3(tempName(name))}` });
     commands.push({ sql: "DROP TABLE temp.__stsh_repair_guard" });
     return commands;
   }
   async function applyManagementRepair(root, expected, options = {}) {
-    const current = await inspect(root, options);
+    const current = await inspect2(root, options);
     if (current.plan.evidence !== expected?.evidence)
       return { status: "skipped", plan: current.plan };
     if (current.plan.kind === "blocked")
@@ -7735,7 +8313,7 @@
           message: "管理库已保存，但保留记录读回不一致。请重新扫描。"
         });
     }
-    return { status: "repaired", plan: (await inspect(root, options)).plan };
+    return { status: "repaired", plan: (await inspect2(root, options)).plan };
   }
 
   // src/database-maintenance-rules.ts
@@ -7988,7 +8566,7 @@
   }
 
   // src/worker/global-reconstruction.ts
-  var quote3 = (v) => `"${v.replaceAll('"', '""')}"`;
+  var quote4 = (v) => `"${v.replaceAll('"', '""')}"`;
   function reconstructionRecords(decision) {
     const roles = decision.rows.__stsh_roles;
     return [
@@ -8030,17 +8608,17 @@
     const owned = new Set(SCHEMA6.map((sql) => sql.split(" ")[sql.startsWith("CREATE UNIQUE") ? 3 : 2]));
     for (const object of facts?.objects ?? [])
       if (owned.has(object.name) && object.type && object.type !== "table")
-        commands.push({ sql: `DROP ${object.type.toUpperCase()} ${quote3(object.name)}` });
+        commands.push({ sql: `DROP ${object.type.toUpperCase()} ${quote4(object.name)}` });
     for (const name of ["__stsh_chats", "__stsh_roles", "__stsh_targets", "__stsh_meta"]) {
       const object = facts?.objects.find((o) => o.name === name && o.type);
       if (object)
-        commands.push({ sql: `DROP ${object.type.toUpperCase()} ${quote3(name)}` });
+        commands.push({ sql: `DROP ${object.type.toUpperCase()} ${quote4(name)}` });
     }
     commands.push(...SCHEMA6.map((sql) => ({ sql })));
     for (const [name, rows] of Object.entries(decision.rows))
       for (const row of rows)
         commands.push({
-          sql: `INSERT INTO ${quote3(name)}(${MANAGEMENT_COLUMNS[name].map(quote3).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
+          sql: `INSERT INTO ${quote4(name)}(${MANAGEMENT_COLUMNS[name].map(quote4).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
           binds: row
         });
     for (const object of facts?.objects ?? [])
@@ -8062,7 +8640,7 @@
       tables.push({
         name,
         columns,
-        rows: (await root.query({ sql: `SELECT ${columns.map(quote3).join(",")} FROM ${quote3(name)}` })).rows
+        rows: (await root.query({ sql: `SELECT ${columns.map(quote4).join(",")} FROM ${quote4(name)}` })).rows
       });
     }
     return { objects, tables };
@@ -8081,8 +8659,8 @@
         groups.set(key, { row, count: 1 });
     }
     return [
-      check(`SELECT count(*)=? FROM ${quote3(table.name)}`, [table.rows.length]),
-      ...[...groups.values()].map(({ row, count }) => check(`SELECT count(*)=? FROM ${quote3(table.name)} WHERE ${table.columns.map((column) => `typeof(${quote3(column)})=typeof(?) AND quote(${quote3(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
+      check(`SELECT count(*)=? FROM ${quote4(table.name)}`, [table.rows.length]),
+      ...[...groups.values()].map(({ row, count }) => check(`SELECT count(*)=? FROM ${quote4(table.name)} WHERE ${table.columns.map((column) => `typeof(${quote4(column)})=typeof(?) AND quote(${quote4(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
     ];
   }
   async function applyGlobalReconstruction(root, facts, discovery, reset, create = false) {
@@ -8109,7 +8687,7 @@
     await assertSchema6(root);
     for (const [name, rows] of Object.entries(decision.rows)) {
       const actual = (await root.query({
-        sql: `SELECT ${MANAGEMENT_COLUMNS[name].map(quote3).join(",")} FROM ${quote3(name)}`
+        sql: `SELECT ${MANAGEMENT_COLUMNS[name].map(quote4).join(",")} FROM ${quote4(name)}`
       })).rows;
       if (managementValueKey(actual.map(managementValueKey).sort()) !== managementValueKey(rows.map(managementValueKey).sort()))
         throw new ServiceError({
@@ -8135,439 +8713,6 @@
           message: "全局库已保存，但业务表或用户结构读回不一致。请重新扫描。"
         });
     }
-  }
-
-  // src/dvs2/ext/tables/worldbook.ts
-  var import_semver = __toESM(require_semver2(), 1);
-  function strictVersion(version) {
-    const parsed = import_semver.parse(version, { loose: false });
-    if (!parsed || `${parsed.version}${parsed.build.length ? `+${parsed.build.join(".")}` : ""}` !== version)
-      throw new Error(`DVS DDL 版本必须是完整 SemVer major.minor.patch：${version}`);
-    return version;
-  }
-
-  // src/dvs2/ids.ts
-  function identifierBytes2(value) {
-    if (!ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== "[object Uint8Array]" || value.byteLength !== 16)
-      throw new Error("DVS 标识必须是 16 字节 BLOB。");
-    return new Uint8Array(value);
-  }
-
-  // src/scoped-database-repair-rules.ts
-  var scopedValueKey = (value) => JSON.stringify(value, (_key, cell) => cell instanceof Uint8Array ? { bytes: Array.from(cell) } : cell);
-  var reason = (code, object) => ({ code, ...object ? { object } : {} });
-  var sameRows = (a, b) => scopedValueKey(a.map(scopedValueKey).sort()) === scopedValueKey(b.map(scopedValueKey).sort());
-  var project = (table, columns) => columns.every((column) => table.columns.includes(column)) ? table.rows.map((row) => columns.map((column) => row[table.columns.indexOf(column)])) : table.rows.length ? undefined : [];
-  var unique = (rows) => [...new Map(rows.map((row) => [scopedValueKey(row), row])).values()];
-  function helperMetadataIdentities(table) {
-    const identities = new Map;
-    for (const row of table ? project(table, ["key", "value"]) ?? [] : []) {
-      if (row[0] !== "identity" || typeof row[1] !== "string")
-        continue;
-      try {
-        const value = JSON.parse(row[1]);
-        if (!value || typeof value !== "object" || !isUuid(value.charDbId))
-          continue;
-        let identity;
-        if (value.scope === "char" && value.chatDbId === undefined)
-          identity = { scope: "char", charDbId: value.charDbId };
-        else if (value.scope === "chat" && isUuid(value.chatDbId))
-          identity = { scope: "chat", charDbId: value.charDbId, chatDbId: value.chatDbId };
-        else
-          continue;
-        identities.set(scopedValueKey(identity), identity);
-      } catch {}
-    }
-    return [...identities.values()].sort((a, b) => scopedValueKey(a).localeCompare(scopedValueKey(b)));
-  }
-  var validIdentifier = (value) => {
-    try {
-      identifierBytes2(value);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  function decideHelperMetadata(table, identity) {
-    const expected = JSON.stringify(identity);
-    if (!table)
-      return { kind: "repair", rows: [["identity", expected]], reasons: [reason("restore-identity", "__stsh_meta")] };
-    const rows = project(table, ["key", "value"]);
-    if (!rows)
-      return { kind: "blocked", rows: [], reasons: [reason("metadata-columns-unavailable", table.name)] };
-    const values = new Map, nullKeys = [];
-    for (const row of rows) {
-      if (row[0] !== null && typeof row[0] !== "string" || typeof row[1] !== "string")
-        return { kind: "blocked", rows: [], reasons: [reason("metadata-value-unavailable", table.name)] };
-      if (row[0] === null) {
-        nullKeys.push(row);
-        continue;
-      }
-      const old = values.get(row[0]);
-      if (old && old[1] !== row[1]) {
-        if (row[0] !== "identity")
-          return { kind: "blocked", rows: [], reasons: [reason("metadata-conflict", table.name)] };
-        values.set("identity", ["identity", expected]);
-      } else
-        values.set(row[0], row);
-    }
-    const old = values.get("identity");
-    let parsed;
-    try {
-      const value = old ? JSON.parse(old[1]) : undefined;
-      if (value && typeof value === "object" && !Array.isArray(value))
-        parsed = value;
-    } catch {}
-    const matches = parsed?.scope === identity.scope && parsed.charDbId === identity.charDbId && parsed.chatDbId === identity.chatDbId;
-    if (!matches) {
-      const next = { ...parsed, ...identity };
-      if (identity.scope === "char")
-        delete next.chatDbId;
-      values.set("identity", ["identity", JSON.stringify(next)]);
-    }
-    const retained = [...values.values(), ...nullKeys];
-    const changed = !table.matches || !sameRows(rows, retained);
-    return {
-      kind: changed ? "repair" : "none",
-      rows: retained,
-      reasons: changed ? [reason("restore-identity", table.name)] : []
-    };
-  }
-  function decideDvsVersion(table) {
-    const rows = table ? project(table, ["singleton", "version"]) : undefined;
-    if (!rows?.length)
-      return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-lost", "_dvs_version")] };
-    const versions = new Set;
-    for (const row of rows) {
-      try {
-        if (typeof row[1] !== "string")
-          throw Error();
-        strictVersion(row[1]);
-        versions.add(row[1]);
-      } catch {
-        return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-lost", "_dvs_version")] };
-      }
-    }
-    if (versions.size !== 1)
-      return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-conflict", "_dvs_version")] };
-    const retained = [[1, [...versions][0]]], changed = !table.matches || !sameRows(rows, retained);
-    return {
-      kind: changed ? "repair" : "none",
-      rows: retained,
-      reasons: changed ? [reason("rebuild-dvs-table", "_dvs_version")] : []
-    };
-  }
-  function decideDvsCounter(table) {
-    const rows = table ? project(table, ["singleton", "successful_updates"]) : undefined;
-    const valid = rows?.every((row) => row[0] === 1 && typeof row[1] === "number" && Number.isSafeInteger(row[1]) && row[1] >= 0);
-    const distinct = rows ? unique(rows) : [];
-    const retained = valid && distinct.length === 1 ? distinct : [[1, 0]];
-    const changed = !table?.matches || !rows || !sameRows(rows, retained);
-    return {
-      kind: changed ? "repair" : "none",
-      rows: retained,
-      reasons: changed ? [reason(valid && distinct.length === 1 ? "rebuild-dvs-table" : "reset-gc-counter", "_dvs_gc_counter")] : []
-    };
-  }
-  function normalizeDvsIndex(rows, entities, useVersion = true) {
-    const rids = new Set(entities.rids.filter(validIdentifier).map(scopedValueKey));
-    const retained = unique(rows.filter((row) => (useVersion ? validIdentifier(row[0]) : row[0] === 0 || row[0] === 128) && validIdentifier(row[1]) && (entities.state !== "known" || rids.has(scopedValueKey(row[1])))));
-    return { rows: retained, removed: rows.length - retained.length };
-  }
-  function decideDvsTables(facts) {
-    const result = { kind: "none", repairs: [], reasons: [] };
-    const dvs = facts.objects.filter((object) => object.name.startsWith("_dvs_"));
-    if (!dvs.length)
-      return result;
-    if (dvs.some((object) => object.type === "table" && !["_dvs_version", "_dvs_gc_counter", "_dvs_ext_version", "_dvs_pending_init"].includes(object.name) && !object.name.startsWith("_dvs_index_")))
-      return { kind: "blocked", repairs: [], reasons: [reason("unknown-dvs-structure")] };
-    for (const name of facts.expectedIndexes)
-      if (!facts.tables.some((table) => table.name === name))
-        return { kind: "reset-required", repairs: [], reasons: [reason("dvs-index-history-lost", name)] };
-    for (const [name, columns, decide] of [
-      ["_dvs_version", ["singleton", "version"], decideDvsVersion],
-      ["_dvs_gc_counter", ["singleton", "successful_updates"], decideDvsCounter]
-    ]) {
-      const decision = decide(facts.tables.find((table) => table.name === name));
-      result.reasons.push(...decision.reasons);
-      if (decision.kind === "reset-required" || decision.kind === "blocked")
-        return { kind: decision.kind, repairs: [], reasons: result.reasons };
-      if (decision.kind === "repair")
-        result.repairs.push({ name, columns, rows: decision.rows });
-    }
-    const ext = facts.tables.find((table) => table.name === "_dvs_ext_version");
-    if (ext && !ext.matches) {
-      const rows = project(ext, ["key", "version"]);
-      if (!rows || rows.some(([key, version]) => typeof key !== "string" || !key || typeof version !== "string") || new Set(rows.map((row) => row[0])).size !== rows.length)
-        return { kind: "blocked", repairs: [], reasons: [reason("dvs-version-conflict", ext.name)] };
-      result.repairs.push({ name: ext.name, columns: ["key", "version"], rows });
-      result.reasons.push(reason("rebuild-dvs-table", ext.name));
-    }
-    for (const table of facts.tables.filter((table) => table.name.startsWith("_dvs_index_"))) {
-      const rows = project(table, ["fid", "rid"]);
-      if (!rows)
-        return {
-          kind: "reset-required",
-          repairs: [],
-          reasons: [...result.reasons, reason("dvs-index-history-lost", table.name)]
-        };
-      const business = facts.tables.find((candidate) => candidate.name === table.name.slice("_dvs_index_".length));
-      const ridColumn = business?.columns.indexOf("rid") ?? -1;
-      const normalized = normalizeDvsIndex(rows, {
-        state: business && ridColumn >= 0 ? "known" : "unknown",
-        rids: business && ridColumn >= 0 ? business.rows.map((row) => row[ridColumn]) : []
-      }, table.useVersion);
-      if (!table.matches || !sameRows(rows, normalized.rows)) {
-        result.repairs.push({ name: table.name, columns: ["fid", "rid"], rows: normalized.rows });
-        result.reasons.push(reason(normalized.removed ? "remove-invalid-dvs-records" : "rebuild-dvs-table", table.name));
-      }
-    }
-    result.kind = result.repairs.length ? "repair" : "none";
-    return result;
-  }
-  function decideScopedRepair(facts, identity, options = {}) {
-    if (facts.readFailure)
-      return {
-        kind: facts.readFailure === "database" ? "reset-required" : "blocked",
-        repairs: [],
-        reasons: [reason(facts.readFailure === "database" ? "sqlite-unreadable" : "file-unreadable")]
-      };
-    const wrongObject = facts.objects.find((object) => (object.name === "__stsh_meta" || object.name === "_dvs_version" || object.name === "_dvs_ext_version" || object.name === "_dvs_gc_counter" || object.name.startsWith("_dvs_index_")) && object.type !== "table" && object.sql !== null);
-    if (wrongObject)
-      return { kind: "blocked", repairs: [], reasons: [reason("object-kind", wrongObject.name)] };
-    const meta = facts.tables.find((table) => table.name === "__stsh_meta");
-    const metadata = !meta && options.requireIdentity === false ? { kind: "none", rows: [], reasons: [] } : decideHelperMetadata(meta, identity);
-    if (metadata.kind === "blocked")
-      return { kind: "blocked", repairs: [], reasons: metadata.reasons };
-    const dvs = decideDvsTables(facts);
-    if (dvs.kind === "blocked" || dvs.kind === "reset-required")
-      return dvs;
-    const repairs = [
-      ...metadata.kind === "repair" ? [{ name: "__stsh_meta", columns: ["key", "value"], rows: metadata.rows }] : [],
-      ...dvs.repairs
-    ];
-    for (const repair of repairs) {
-      const table = facts.tables.find((table) => table.name === repair.name);
-      if (table?.columns.some((column) => !repair.columns.includes(column)))
-        return { kind: "blocked", repairs: [], reasons: [reason("extra-columns", repair.name)] };
-      const dependency = facts.externalForeignKeys.find((ref) => ref.parent === repair.name);
-      if (dependency)
-        return { kind: "blocked", repairs: [], reasons: [reason("external-foreign-key", dependency.table)] };
-    }
-    return { kind: repairs.length ? "repair" : "none", repairs, reasons: [...metadata.reasons, ...dvs.reasons] };
-  }
-
-  // src/worker/scoped-database-repair.ts
-  var quote4 = (value) => `"${value.replaceAll('"', '""')}"`;
-  function definition(name, useVersion = true) {
-    if (name === "__stsh_meta")
-      return { sql: SCOPED_META_TABLE_SQL, columns: ["key", "value"] };
-    if (name === "_dvs_ext_version")
-      return { sql: DVS_EXT_VERSION_TABLE_SQL, columns: ["key", "version"] };
-    if (name === "_dvs_version")
-      return { sql: DVS_VERSION_TABLE_SQL, columns: ["singleton", "version"] };
-    if (name === "_dvs_gc_counter")
-      return { sql: DVS_GC_COUNTER_TABLE_SQL, columns: ["singleton", "successful_updates"] };
-    if (name.startsWith("_dvs_index_"))
-      return { sql: createIndexSql(name.slice("_dvs_index_".length), useVersion), columns: ["fid", "rid"] };
-  }
-  function validateIdentity(identity, options) {
-    if (!identity || !["char", "chat"].includes(identity.scope) || !isUuid(identity.charDbId) || (identity.scope === "chat" ? !isUuid(identity.chatDbId) : identity.chatDbId !== undefined) || options.expectedIndexes?.some((name) => typeof name !== "string" || !name.startsWith("_dvs_index_") || name.length < 12 || name.includes("\x00")))
-      throw new ServiceError({
-        code: "INVALID_REQUEST",
-        message: "单库修复需要固定角色／聊天身份和有效的已有索引声明。"
-      });
-  }
-  async function readScopedRepairFacts(db, options = {}) {
-    const facts = {
-      tables: [],
-      objects: [],
-      expectedIndexes: [...new Set(options.expectedIndexes ?? [])].sort(),
-      externalForeignKeys: [],
-      diagnostics: []
-    };
-    try {
-      if (db.availability !== "ready")
-        throw new ServiceError({ code: "LOAD_FAILED", message: "数据库尚未正常打开。" });
-      await db.assertFileExisting();
-      facts.objects = (await db.query({ sql: "SELECT name,type,tbl_name,sql FROM sqlite_master ORDER BY type,name" })).rows.map((row) => ({
-        name: String(row[0]),
-        type: String(row[1]),
-        table: String(row[2]),
-        sql: row[3] === null ? null : String(row[3])
-      }));
-      for (const object of facts.objects.filter((object) => object.type === "table" && !object.name.startsWith("sqlite_"))) {
-        try {
-          const fields = (await db.query({ sql: "SELECT name,type FROM pragma_table_xinfo(?) ORDER BY cid", binds: [object.name] })).rows;
-          const columns = fields.map((row) => String(row[0]));
-          const useVersion = object.name.startsWith("_dvs_index_") ? String(fields.find((row) => row[0] === "fid")?.[1]).toUpperCase() !== "INTEGER" : undefined;
-          const rows = (await db.query({ sql: `SELECT ${columns.map(quote4).join(",")} FROM ${quote4(object.name)}` })).rows;
-          rows.sort((a, b) => scopedValueKey(a).localeCompare(scopedValueKey(b)));
-          const expected = definition(object.name, useVersion);
-          facts.tables.push({
-            ...object,
-            columns,
-            rows,
-            ...useVersion !== undefined ? { useVersion } : {},
-            ...expected ? {
-              expectedColumns: expected.columns,
-              matches: object.sql !== null && sameDefinition(object.sql, expected.sql)
-            } : {}
-          });
-          const refs = (await db.query({ sql: 'SELECT "table" FROM pragma_foreign_key_list(?)', binds: [object.name] })).rows;
-          for (const row of refs)
-            if (definition(String(row[0])))
-              facts.externalForeignKeys.push({ table: object.name, parent: String(row[0]) });
-        } catch (error) {
-          facts.readFailure = "read";
-          facts.diagnostics.push({ object: object.name, error: errorData(error) });
-        }
-      }
-    } catch (error) {
-      facts.readFailure = db.loadFailureStage === "database" ? "database" : "read";
-      facts.diagnostics.push({ object: "database", error: errorData(error) });
-    }
-    return facts;
-  }
-  async function evidence(facts, identity, options) {
-    return sha2562(new TextEncoder().encode(scopedValueKey({ facts, identity, requireIdentity: options.requireIdentity !== false })));
-  }
-  async function inspect2(db, identity, options) {
-    validateIdentity(identity, options);
-    const facts = await readScopedRepairFacts(db, options), decision = decideScopedRepair(facts, identity, options);
-    const plan = {
-      kind: decision.kind,
-      evidence: await evidence(facts, identity, options),
-      objects: [
-        ...new Set([
-          ...decision.repairs.map((repair) => repair.name),
-          ...decision.reasons.flatMap((reason) => reason.object ? [reason.object] : [])
-        ])
-      ],
-      reasons: decision.reasons,
-      identities: helperMetadataIdentities(facts.tables.find((table) => table.name === "__stsh_meta")),
-      ...facts.diagnostics.length ? { diagnostics: facts.diagnostics } : {}
-    };
-    return { facts, decision, plan };
-  }
-  async function inspectScopedRepair(db, identity, options = {}) {
-    return (await inspect2(db, identity, options)).plan;
-  }
-  function guard2(sql, binds = []) {
-    return {
-      sql: `INSERT INTO temp.__stsh_scoped_repair_guard(value) SELECT CASE WHEN (${sql}) THEN 1 ELSE 0 END`,
-      binds
-    };
-  }
-  function guardRows(name, columns, rows) {
-    const groups = new Map;
-    for (const row of rows) {
-      const key = scopedValueKey(row), old = groups.get(key);
-      if (old)
-        old.count++;
-      else
-        groups.set(key, { row, count: 1 });
-    }
-    return [
-      guard2(`SELECT count(*)=? FROM ${quote4(name)}`, [rows.length]),
-      ...[...groups.values()].map(({ row, count }) => guard2(`SELECT count(*)=? FROM ${quote4(name)} WHERE ${columns.map((column) => `typeof(${quote4(column)})=typeof(?) AND quote(${quote4(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
-    ];
-  }
-  function createTable(name, asName, useVersion = true) {
-    const original = definition(name, useVersion).sql.replace("IF NOT EXISTS ", "");
-    const sql = original.replace(`CREATE TABLE ${name === "__stsh_meta" ? name : quote4(name)} `, () => `CREATE TABLE ${quote4(asName)} `);
-    return { sql };
-  }
-  function compileRepairs(facts, repairs) {
-    const commands = [
-      { sql: "CREATE TEMP TABLE __stsh_scoped_repair_guard(value INTEGER NOT NULL CHECK(value=1))" }
-    ];
-    commands.push(guard2("SELECT count(*)=? FROM sqlite_master", [facts.objects.length]));
-    for (const object of facts.objects)
-      commands.push(guard2("SELECT count(*)=1 FROM sqlite_master WHERE name=? AND type=? AND tbl_name=? AND sql IS ?", [
-        object.name,
-        object.type,
-        object.table,
-        object.sql
-      ]));
-    for (const table of facts.tables)
-      commands.push(...guardRows(table.name, table.columns, table.rows));
-    const copies = repairs.map((repair, index) => ({ ...repair, copy: `__stsh_scoped_copy_${index}` }));
-    for (const repair of copies) {
-      commands.push(createTable(repair.name, repair.copy, facts.tables.find((table) => table.name === repair.name)?.useVersion));
-      for (const row of repair.rows)
-        commands.push({
-          sql: `INSERT INTO ${quote4(repair.copy)}(${repair.columns.map(quote4).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
-          binds: row
-        });
-      commands.push(...guardRows(repair.copy, repair.columns, repair.rows));
-    }
-    for (const repair of copies) {
-      if (facts.tables.some((table) => table.name === repair.name))
-        commands.push({ sql: `DROP TABLE ${quote4(repair.name)}` });
-      commands.push(createTable(repair.name, repair.name, facts.tables.find((table) => table.name === repair.name)?.useVersion), {
-        sql: `INSERT INTO ${quote4(repair.name)}(${repair.columns.map(quote4).join(",")}) SELECT ${repair.columns.map(quote4).join(",")} FROM ${quote4(repair.copy)}`
-      });
-      const extensions = facts.objects.filter((object) => object.table === repair.name && object.sql && ["index", "trigger"].includes(object.type));
-      for (const object of extensions)
-        commands.push({ sql: object.sql });
-      commands.push(...guardRows(repair.name, repair.columns, repair.rows));
-    }
-    for (const table of facts.tables.filter((table) => !repairs.some((repair) => repair.name === table.name)))
-      commands.push(...guardRows(table.name, table.columns, table.rows));
-    for (const repair of copies)
-      commands.push({ sql: `DROP TABLE ${quote4(repair.copy)}` });
-    commands.push({ sql: "DROP TABLE temp.__stsh_scoped_repair_guard" });
-    return commands;
-  }
-  function verifyRetainedTables(before, after, repairs) {
-    const expectedTables = [
-      ...before.tables.filter((table) => !repairs.some((repair) => repair.name === table.name)),
-      ...repairs
-    ];
-    for (const table of expectedTables) {
-      const { rows: expectedRows, columns: expectedColumns } = table;
-      const actual = after.tables.find((actual) => actual.name === table.name);
-      if (!actual || scopedValueKey(actual.columns) !== scopedValueKey(expectedColumns) || scopedValueKey(actual.rows.map(scopedValueKey).sort()) !== scopedValueKey(expectedRows.map(scopedValueKey).sort()))
-        throw new ServiceError({
-          code: "RESULT_UNCONFIRMED",
-          resultState: "unconfirmed",
-          message: "数据库已保存，但保留内容读回不一致。请重新扫描。"
-        });
-    }
-    for (const object of before.objects.filter((object) => object.sql !== null && !repairs.some((repair) => repair.name === object.name))) {
-      const actual = after.objects.find((actual) => actual.name === object.name && actual.type === object.type);
-      if (!actual || actual.sql !== object.sql)
-        throw new ServiceError({
-          code: "RESULT_UNCONFIRMED",
-          resultState: "unconfirmed",
-          message: "数据库已保存，但用户索引、触发器或视图未能读回确认。请重新扫描。"
-        });
-    }
-  }
-  async function applyScopedRepair(db, request, options = {}) {
-    const current = await inspect2(db, request.identity, options);
-    if (current.plan.evidence !== request.expected?.evidence)
-      return { status: "skipped", plan: current.plan };
-    if (current.plan.kind === "none")
-      return { status: "unchanged", plan: current.plan };
-    if (current.plan.kind !== "repair")
-      return { status: current.plan.kind, plan: current.plan };
-    await db.transaction(compileRepairs(current.facts, current.decision.repairs), undefined, { management: true });
-    await db.refresh();
-    const saved = await inspect2(db, request.identity, options);
-    if (saved.plan.kind !== "none") {
-      const original = saved.plan.diagnostics?.[0]?.error;
-      throw new ServiceError({
-        ...original,
-        code: "RESULT_UNCONFIRMED",
-        resultState: "unconfirmed",
-        message: "数据库已保存，但修复读回未通过。请重新扫描。",
-        ...original ? { causeError: original.causeError ?? { name: "ReadbackError", message: original.message } } : {}
-      });
-    }
-    verifyRetainedTables(current.facts, saved.facts, current.decision.repairs);
-    return { status: "repaired", plan: saved.plan };
   }
 
   // src/worker/database-maintenance.ts
@@ -9010,12 +9155,11 @@
 
   // src/dvs2/ext/tables/orphan-cleanup.ts
   var committedVersions = new WeakMap;
-  function compileOrphanPruneCommands(tables, references) {
+  function compileOrphanPruneCommands(tables, references, hasVersions) {
     const prefix = `_dvs_gc_${uuidV7("string").replaceAll("-", "")}`;
     const keep = quoteIdentifier(`${prefix}_keep`), invalid = quoteIdentifier(`${prefix}_invalid`);
     const commands = [
-      { kind: "write", sql: `CREATE TEMP TABLE ${keep} (fid BLOB PRIMARY KEY) WITHOUT ROWID` },
-      { kind: "write", sql: `CREATE TEMP TABLE ${invalid} (fid BLOB PRIMARY KEY) WITHOUT ROWID` }
+      { kind: "write", sql: `CREATE TEMP TABLE ${keep} (fid BLOB PRIMARY KEY) WITHOUT ROWID` }
     ];
     const ids = new Map(references.map((fid) => {
       const bytes = identifierBytes(fid);
@@ -9023,21 +9167,37 @@
     }));
     for (const fid of ids.values())
       commands.push({ kind: "write", sql: `INSERT INTO ${keep} (fid) VALUES (?)`, binds: [fid] });
-    for (const schema of tables) {
-      const index = quoteIdentifier(schema.indexName);
+    if (hasVersions) {
       commands.push({
         kind: "write",
-        sql: `INSERT OR IGNORE INTO ${invalid} (fid) SELECT DISTINCT fid FROM ${index} WHERE EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = 'fid' AND upper(type) = 'BLOB')`,
-        binds: [schema.indexName]
+        sql: `DELETE FROM _dvs_versions WHERE fid NOT IN (SELECT fid FROM ${keep})`
       });
+      for (const schema of tables.filter((table) => table.range)) {
+        const index = quoteIdentifier(schema.indexName);
+        commands.push({
+          kind: "write",
+          sql: `DELETE FROM ${index} AS r WHERE NOT EXISTS (SELECT 1 FROM _dvs_versions AS v WHERE v.id >= r.start AND v.id < r.end)`
+        });
+      }
+    } else {
+      commands.push({ kind: "write", sql: `CREATE TEMP TABLE ${invalid} (fid BLOB PRIMARY KEY) WITHOUT ROWID` });
+      for (const schema of tables) {
+        const index = quoteIdentifier(schema.indexName);
+        commands.push({
+          kind: "write",
+          sql: `INSERT OR IGNORE INTO ${invalid} (fid) SELECT DISTINCT fid FROM ${index} WHERE EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = 'fid' AND upper(type) = 'BLOB')`,
+          binds: [schema.indexName]
+        });
+      }
+      commands.push({ kind: "write", sql: `DELETE FROM ${invalid} WHERE fid IN (SELECT fid FROM ${keep})` });
+      for (const schema of tables)
+        commands.push({
+          kind: "write",
+          sql: `DELETE FROM ${quoteIdentifier(schema.indexName)} WHERE fid IN (SELECT fid FROM ${invalid}) AND EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = 'fid' AND upper(type) = 'BLOB')`,
+          binds: [schema.indexName]
+        });
+      commands.push({ kind: "write", sql: `DROP TABLE ${invalid}` });
     }
-    commands.push({ kind: "write", sql: `DELETE FROM ${invalid} WHERE fid IN (SELECT fid FROM ${keep})` });
-    for (const schema of tables)
-      commands.push({
-        kind: "write",
-        sql: `DELETE FROM ${quoteIdentifier(schema.indexName)} WHERE fid IN (SELECT fid FROM ${invalid}) AND EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = 'fid' AND upper(type) = 'BLOB')`,
-        binds: [schema.indexName]
-      });
     for (const schema of tables) {
       const table = quoteIdentifier(schema.name), index = quoteIdentifier(schema.indexName);
       commands.push({
@@ -9045,20 +9205,22 @@
         sql: `DELETE FROM ${table} WHERE rid IN (SELECT rid FROM ${table} EXCEPT SELECT rid FROM ${index})`
       });
     }
-    commands.push({ kind: "write", sql: `DROP TABLE ${invalid}` }, { kind: "write", sql: `DROP TABLE ${keep}` });
+    commands.push({ kind: "write", sql: `DROP TABLE ${keep}` });
     return commands;
   }
   function prepareChatCopy(copy, references) {
     if (references === undefined)
       return [];
-    const rows = copy.exec("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB '_dvs_index_*'")[0]?.values;
-    if (!rows?.length)
+    const hasVersions = copy.exec("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='_dvs_versions'").length > 0;
+    const rows = copy.exec("SELECT name FROM sqlite_schema WHERE type='table' AND (name GLOB '_dvs_index_*' OR name GLOB '_dvs_range_*')")[0]?.values ?? [];
+    if (!rows.length && !hasVersions)
       return [];
     const tables = rows.map(([name]) => {
       const indexName = String(name);
-      return { indexName, name: indexName.slice("_dvs_index_".length) };
+      const range = indexName.startsWith("_dvs_range_");
+      return { indexName, name: indexName.slice(range ? "_dvs_range_".length : "_dvs_index_".length), range };
     });
-    const commands = compileOrphanPruneCommands(tables, references);
+    const commands = compileOrphanPruneCommands(tables, references, hasVersions);
     if (copy.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='_dvs_gc_counter'").length)
       commands.push({ kind: "write", sql: "UPDATE _dvs_gc_counter SET successful_updates = 0 WHERE singleton = 1" });
     return commands;
@@ -10205,6 +10367,16 @@
         return db.transaction(snapshot, onCommitted);
       }, true);
     }
+    executePersistedWrite(binding, commands) {
+      return this.schedule(binding, async (_db, lifecycle) => {
+        if (binding?.scope !== "chat" || !lifecycle)
+          throw beforeBusinessSqlError(new ServiceError({
+            code: "INVALID_REQUEST",
+            message: "等待文件保存的检查事务需要固定聊天库。"
+          }));
+        return lifecycle.persistedWrite(commands, () => this.assertScoped(binding));
+      }, true);
+    }
     executeBatch(binding, task) {
       return this.schedule(binding, async (db, lifecycle) => {
         if (!lifecycle) {
@@ -10719,6 +10891,8 @@
   }
   function writeCommands(operation) {
     if (operation.type === "checked-transaction") {
+      if (operation.persisted !== undefined && operation.persisted !== true)
+        return invalidRequest();
       validateCheckedCommands(operation.commands);
       return operation.commands.map((input) => ({
         kind: input.kind,
@@ -11383,7 +11557,7 @@
           for (const operation of request.operations) {
             let handedOff = false;
             try {
-              if (!operation || typeof operation.callId !== "string" || !operation.binding || key(operation.binding) !== key(request.binding))
+              if (!operation || operation.type === "checked-transaction" && operation.persisted === true || typeof operation.callId !== "string" || !operation.binding || key(operation.binding) !== key(request.binding))
                 invalidRequest();
               entities.assertCached(operation.binding);
               handedOff = true;
@@ -11399,6 +11573,15 @@
           }
           return results;
         });
+      }
+      if (request.type === "checked-transaction" && request.persisted === true) {
+        let commands;
+        try {
+          commands = writeCommands(request);
+        } catch (error) {
+          throw beforeBusinessSqlError(error);
+        }
+        return storage.executePersistedWrite(request.binding, commands);
       }
       if (isWriteAction(request))
         return executeWrite(request, request.binding);

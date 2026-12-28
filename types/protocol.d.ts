@@ -169,6 +169,7 @@ export type DatabaseAction = ({
     type: 'checked-transaction';
     commands: SerializedCheckedCommand[];
     callId?: string;
+    persisted?: true;
 } | {
     type: 'update';
     sql: string;

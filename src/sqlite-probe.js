@@ -87,6 +87,9 @@
         "initializationStage",
         "databasePersisted",
         "businessResult",
+        "transactionStage",
+        "commandIndex",
+        "statementGroup",
         "retryable",
         "operationId",
         "disabledReason"
@@ -94,7 +97,17 @@
         const item = value(key);
         if (item === undefined)
           continue;
-        const valid = key === "failureKind" ? ["request-rejected", "sql-rejected", "precondition-rejected", "service"].includes(item) : key === "executionState" ? ["not-started", "rolled-back", "committed", "unknown"].includes(item) : key === "resultState" ? ["not-applied", "unconfirmed"].includes(item) : key === "resultKind" ? ["database", "identity"].includes(item) : key === "identityStage" ? ["save", "register", "sync"].includes(item) : key === "renameStage" || key === "deleteStage" ? ["pending", "applied", "unconfirmed", "conflict"].includes(item) : key === "identitySaved" || key === "databasePersisted" ? item === true : key === "databaseScope" ? ["char", "chat"].includes(item) : key === "initializationStage" ? ["root-prepare", "target-save", "root-finalize"].includes(item) : key === "businessResult" ? ["not-started", "not-saved", "saved", "unknown"].includes(item) : key === "retryable" ? typeof item === "boolean" : key === "disabledReason" ? item === "not-configured" : typeof item === "string";
+        const valid = key === "failureKind" ? ["request-rejected", "sql-rejected", "precondition-rejected", "service"].includes(item) : key === "executionState" ? ["not-started", "rolled-back", "committed", "unknown"].includes(item) : key === "resultState" ? ["not-applied", "unconfirmed"].includes(item) : key === "resultKind" ? ["database", "identity"].includes(item) : key === "identityStage" ? ["save", "register", "sync"].includes(item) : key === "renameStage" || key === "deleteStage" ? ["pending", "applied", "unconfirmed", "conflict"].includes(item) : key === "identitySaved" || key === "databasePersisted" ? item === true : key === "databaseScope" ? ["char", "chat"].includes(item) : key === "initializationStage" ? ["root-prepare", "target-save", "root-finalize"].includes(item) : key === "businessResult" ? ["not-started", "not-saved", "saved", "unknown"].includes(item) : key === "transactionStage" ? [
+          "prepare",
+          "begin",
+          "identity",
+          "command",
+          "commit",
+          "export",
+          "write",
+          "metadata",
+          "cleanup"
+        ].includes(item) : key === "commandIndex" ? Number.isSafeInteger(item) && item >= 0 : key === "retryable" ? typeof item === "boolean" : key === "disabledReason" ? item === "not-configured" : typeof item === "string";
         if (!valid)
           return;
         Object.assign(result, { [key]: item });

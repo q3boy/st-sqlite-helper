@@ -39,6 +39,10 @@ export interface ScopedObjectFact {
 export interface ScopedRepairFacts {
     tables: ScopedTableFact[];
     objects: ScopedObjectFact[];
+    /** Present when a database contains interval-format objects. */
+    rangeStructure?: {
+        invalidObject?: string;
+    };
     expectedIndexes: readonly string[];
     externalForeignKeys: Array<{
         table: string;

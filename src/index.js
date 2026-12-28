@@ -8786,6 +8786,9 @@ function serviceData(error, depth = 0) {
       "initializationStage",
       "databasePersisted",
       "businessResult",
+      "transactionStage",
+      "commandIndex",
+      "statementGroup",
       "retryable",
       "operationId",
       "disabledReason"
@@ -8793,7 +8796,17 @@ function serviceData(error, depth = 0) {
       const item = value(key);
       if (item === undefined)
         continue;
-      const valid = key === "failureKind" ? ["request-rejected", "sql-rejected", "precondition-rejected", "service"].includes(item) : key === "executionState" ? ["not-started", "rolled-back", "committed", "unknown"].includes(item) : key === "resultState" ? ["not-applied", "unconfirmed"].includes(item) : key === "resultKind" ? ["database", "identity"].includes(item) : key === "identityStage" ? ["save", "register", "sync"].includes(item) : key === "renameStage" || key === "deleteStage" ? ["pending", "applied", "unconfirmed", "conflict"].includes(item) : key === "identitySaved" || key === "databasePersisted" ? item === true : key === "databaseScope" ? ["char", "chat"].includes(item) : key === "initializationStage" ? ["root-prepare", "target-save", "root-finalize"].includes(item) : key === "businessResult" ? ["not-started", "not-saved", "saved", "unknown"].includes(item) : key === "retryable" ? typeof item === "boolean" : key === "disabledReason" ? item === "not-configured" : typeof item === "string";
+      const valid = key === "failureKind" ? ["request-rejected", "sql-rejected", "precondition-rejected", "service"].includes(item) : key === "executionState" ? ["not-started", "rolled-back", "committed", "unknown"].includes(item) : key === "resultState" ? ["not-applied", "unconfirmed"].includes(item) : key === "resultKind" ? ["database", "identity"].includes(item) : key === "identityStage" ? ["save", "register", "sync"].includes(item) : key === "renameStage" || key === "deleteStage" ? ["pending", "applied", "unconfirmed", "conflict"].includes(item) : key === "identitySaved" || key === "databasePersisted" ? item === true : key === "databaseScope" ? ["char", "chat"].includes(item) : key === "initializationStage" ? ["root-prepare", "target-save", "root-finalize"].includes(item) : key === "businessResult" ? ["not-started", "not-saved", "saved", "unknown"].includes(item) : key === "transactionStage" ? [
+        "prepare",
+        "begin",
+        "identity",
+        "command",
+        "commit",
+        "export",
+        "write",
+        "metadata",
+        "cleanup"
+      ].includes(item) : key === "commandIndex" ? Number.isSafeInteger(item) && item >= 0 : key === "retryable" ? typeof item === "boolean" : key === "disabledReason" ? item === "not-configured" : typeof item === "string";
       if (!valid)
         return;
       Object.assign(result, { [key]: item });
@@ -8909,7 +8922,7 @@ function fileRetryable(error) {
 
 // src/protocol.ts
 var PROTOCOL_VERSION = 29;
-var BUILD_ID = "301ae372-9b1e-4380-993d-610316d2fade";
+var BUILD_ID = "2bd8c034-bff8-46c4-a3e6-891c29eb3a4b";
 var extensionEntryPath = new URL(import.meta.url).pathname;
 var EXTENSION_NAME = extensionEntryPath?.match(/^\/scripts\/extensions\/third-party\/([^/]+)\/src\/index\.js$/)?.[1] ?? "st-sqlite-helper";
 var EXTENSION_TEMPLATE_PATH = `third-party/${EXTENSION_NAME}/src`;
@@ -11514,7 +11527,7 @@ class SingleDatabase {
       code: "RESULT_UNCONFIRMED",
       resultState: "not-applied",
       retryable: false,
-      message: "数据仍在保存，本次修复没有开始；请等待保存完成后重新扫描。"
+      message: "数据仍在保存，本次操作没有开始。请等待保存完成后重试。"
     });
     for (;; ) {
       const remaining = deadline - Date.now();
@@ -11537,7 +11550,7 @@ class SingleDatabase {
           code: "RESULT_UNCONFIRMED",
           resultState: "not-applied",
           retryable: false,
-          message: `已有修改未能保存，本次修复没有开始；${this.state === "ready" ? "内存数据仍可读取，请先处理保存问题。" : "请先处理保存问题并确认文件内容。"}`
+          message: `已有修改未能保存，本次操作没有开始。${this.state === "ready" ? "内存数据仍可读取，请先处理保存问题。" : "请先处理保存问题并确认文件内容。"}`
         });
       if (this.state !== "ready")
         return;
@@ -11560,7 +11573,7 @@ class SingleDatabase {
           code: "RESULT_UNCONFIRMED",
           resultState: "not-applied",
           retryable: false,
-          message: "保存后的文件与当前数据不一致，本次修复没有开始；请重新扫描。"
+          message: "保存后的文件与当前数据不一致，本次操作没有开始。请先确认文件内容。"
         });
     });
     let timer;
@@ -11949,12 +11962,22 @@ class SingleDatabase {
     }
   }
   transaction(commands, onComplete = () => {}, hooks = {}) {
-    const snapshot = structuredClone(commands), initialization = hooks.initialization && structuredClone(hooks.initialization), management = hooks.management === true;
+    const snapshot = structuredClone(commands), initialization = hooks.initialization && structuredClone(hooks.initialization), management = hooks.management === true, persisted = hooks.persisted === true;
     return this.enqueue(async () => {
       let db;
       const firstCommit = this.transient && !this.initializationCommitted;
       try {
         db = this.ready();
+        if (persisted && this.transient)
+          throw new ServiceError({
+            code: "DATABASE_NOT_INITIALIZED",
+            message: "此事务需要已有的数据库文件。"
+          });
+        if (persisted && this.unsaved)
+          throw new ServiceError({
+            code: "RESULT_UNCONFIRMED",
+            message: "已有修改尚未保存，本次事务没有开始，请先确认原有修改的保存结果。"
+          });
         if (firstCommit && !initialization)
           throw new ServiceError({
             code: "INVALID_REQUEST",
@@ -11975,21 +11998,27 @@ class SingleDatabase {
           ...errorData(error),
           executionState: "not-started",
           businessResult: "not-started",
-          databasePersisted: undefined
+          databasePersisted: undefined,
+          ...persisted ? { transactionStage: "prepare" } : {}
         });
       }
       let started = false;
       let phase = "begin";
+      let commandIndex;
       try {
         db.run("BEGIN TRANSACTION");
         started = true;
         phase = "identity";
         this.storeInitialization(db, initialization);
         phase = "command";
-        this.executeTransactionCommands(db, snapshot);
+        this.executeTransactionCommands(db, snapshot, persisted ? (index) => commandIndex = index : undefined);
         phase = "commit";
         db.run("COMMIT");
       } catch (sqlError) {
+        const location2 = persisted ? {
+          transactionStage: phase,
+          ...phase === "command" && commandIndex !== undefined ? { commandIndex, statementGroup: snapshot[commandIndex]?.statementGroup } : {}
+        } : {};
         const original = errorData(sqlError), failureKind = management ? "service" : phase === "command" && sqlError instanceof ServiceError ? original.failureKind ?? "service" : sqliteFailureKind(sqlError, phase);
         if (!started)
           throw new ServiceError({
@@ -11998,7 +12027,8 @@ class SingleDatabase {
             failureKind,
             executionState: "not-started",
             sqlError: detail(sqlError),
-            businessResult: "not-started"
+            businessResult: "not-started",
+            ...location2
           });
         try {
           db.run("ROLLBACK");
@@ -12012,7 +12042,8 @@ class SingleDatabase {
             message: `SQL 失败且回滚失败，无法确认事务结果，实例已停用：${detail(sqlError).message}`,
             sqlError: original.sqlError ?? detail(sqlError),
             rollbackError: detail(rollbackError),
-            businessResult: management ? "not-started" : "unknown"
+            businessResult: management ? "not-started" : "unknown",
+            ...location2
           });
         }
         if (firstCommit)
@@ -12026,7 +12057,8 @@ class SingleDatabase {
           failureKind,
           executionState: management ? "not-started" : "rolled-back",
           businessResult: management ? "not-started" : "not-saved",
-          databasePersisted: undefined
+          databasePersisted: undefined,
+          ...location2
         });
       }
       this.dirty = true;
@@ -12054,6 +12086,24 @@ class SingleDatabase {
         }
         return { persisted: true };
       }
+      if (persisted) {
+        this.cancelPendingSave();
+        try {
+          this.markUnsaved(true);
+          await this.persist(db);
+        } catch (error) {
+          this.disable();
+          const data = errorData(error);
+          throw new ServiceError({
+            ...data,
+            executionState: "committed",
+            ...error instanceof PersistenceFailure ? { transactionStage: error.stage === "write" && error.fileState === "saved" ? "cleanup" : error.stage } : { businessResult: "unknown", resultState: "unconfirmed" }
+          });
+        }
+        this.dirty = false;
+        this.backgroundFailure = undefined;
+        return { committed: true, persisted: true };
+      }
       this.markUnsaved(true);
       this.scheduleSave();
       try {
@@ -12069,7 +12119,7 @@ class SingleDatabase {
       return { committed: true, persisted: false };
     });
   }
-  executeTransactionCommands(db, commands) {
+  executeTransactionCommands(db, commands, onCommand) {
     const statements = new Map;
     let group;
     let failed = false;
@@ -12082,11 +12132,12 @@ class SingleDatabase {
       }
     };
     try {
-      for (const command of commands) {
+      for (const [index, command] of commands.entries()) {
         if (command.statementGroup !== group) {
           release();
           group = command.statementGroup;
         }
+        onCommand?.(index);
         this.executeCommand(db, command, group === undefined ? undefined : statements);
       }
     } catch (error) {
@@ -12331,70 +12382,6 @@ function copyValues(values) {
 function sameValue(a, b) {
   return a instanceof Uint8Array && b instanceof Uint8Array ? a.length === b.length && a.every((value, index) => value === b[index]) : a === b;
 }
-function managementCommands(operation, fid) {
-  const { kind, schema, oldRid, newRid, values } = operation;
-  const targetFid = schema.useVersion === false ? 128 : fid;
-  const cleanup = schema.useVersion === false ? [
-    {
-      kind: "write",
-      sql: `DELETE FROM ${quoteIdentifier(schema.name)} WHERE NOT EXISTS (SELECT 1 FROM ${quoteIdentifier(schema.indexName)} AS idx WHERE idx.rid = ${quoteIdentifier(schema.name)}.rid)`
-    }
-  ] : [];
-  const table = quoteIdentifier(schema.name), index = quoteIdentifier(schema.indexName), commands = [];
-  if (kind !== "insert")
-    commands.push({
-      kind: "check",
-      sql: `SELECT CASE WHEN (SELECT count(*) FROM ${index} AS idx JOIN ${table} AS data ON data.rid = idx.rid WHERE idx.fid = ? AND idx.rid = ?) = 1 THEN 1 ELSE 0 END`,
-      binds: [targetFid, oldRid]
-    });
-  if (kind === "remove") {
-    commands.push({
-      kind: "write",
-      sql: `DELETE FROM ${index} WHERE fid = ? AND rid = ?`,
-      binds: [targetFid, oldRid],
-      expectChanges: 1
-    });
-    return [...commands, ...cleanup];
-  }
-  const columns = Object.keys(values);
-  if (kind === "insert")
-    commands.push({
-      kind: "write",
-      sql: `INSERT INTO ${table} (${["rid", ...columns].map(quoteIdentifier).join(",")}) VALUES (${["rid", ...columns].map(() => "?").join(",")})`,
-      binds: [newRid, ...columns.map((name) => values[name])],
-      expectChanges: 1
-    });
-  else {
-    const writable = schema.columns.filter((column) => column.hidden === 0 && column.name !== "rid");
-    commands.push({
-      kind: "write",
-      sql: `INSERT INTO ${table} (${["rid", ...writable.map((column) => column.name)].map(quoteIdentifier).join(",")}) SELECT ?,${writable.map((column) => Object.hasOwn(values, column.name) ? "?" : `data.${quoteIdentifier(column.name)}`).join(",")} FROM ${table} AS data WHERE data.rid = ?`,
-      binds: [
-        newRid,
-        ...writable.filter((column) => Object.hasOwn(values, column.name)).map((column) => values[column.name]),
-        oldRid
-      ],
-      expectChanges: 1
-    });
-  }
-  commands.push({
-    kind: "check",
-    sql: `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM ${table} AS fresh JOIN ${table} AS data ON ${schema.keys.map((key) => `fresh.${quoteIdentifier(key)} IS data.${quoteIdentifier(key)}`).join(" AND ")} JOIN ${index} AS idx ON idx.rid = data.rid WHERE fresh.rid = ? AND idx.fid = ?${kind === "update" ? " AND data.rid != ?" : ""}) THEN 1 ELSE 0 END`,
-    binds: kind === "update" ? [newRid, targetFid, oldRid] : [newRid, targetFid]
-  });
-  commands.push(kind === "insert" ? {
-    kind: "write",
-    sql: `INSERT INTO ${index} (fid,rid) VALUES (?,?)`,
-    binds: [targetFid, newRid],
-    expectChanges: 1
-  } : {
-    kind: "write",
-    sql: `UPDATE ${index} SET rid = ? WHERE fid = ? AND rid = ?`,
-    binds: [newRid, targetFid, oldRid],
-    expectChanges: 1
-  });
-  return [...commands, ...cleanup];
-}
 
 // src/dvs2/ext/tables/schema.ts
 var CHAR_KEY = "_char";
@@ -12525,6 +12512,1159 @@ async function inspectSchemas(helper, uniqueKeys, options) {
     };
   }
   return result;
+}
+
+// node_modules/@noble/hashes/utils.js
+/*! noble-hashes - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+function isBytes(a) {
+  return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array";
+}
+function abytes(value, length, title = "") {
+  const bytes = isBytes(value);
+  const len = value?.length;
+  const needsLen = length !== undefined;
+  if (!bytes || needsLen && len !== length) {
+    const prefix = title && `"${title}" `;
+    const ofLen = needsLen ? ` of length ${length}` : "";
+    const got = bytes ? `length=${len}` : `type=${typeof value}`;
+    throw new Error(prefix + "expected Uint8Array" + ofLen + ", got " + got);
+  }
+  return value;
+}
+function aexists(instance, checkFinished = true) {
+  if (instance.destroyed)
+    throw new Error("Hash instance has been destroyed");
+  if (checkFinished && instance.finished)
+    throw new Error("Hash#digest() has already been called");
+}
+function aoutput(out, instance) {
+  abytes(out, undefined, "digestInto() output");
+  const min = instance.outputLen;
+  if (out.length < min) {
+    throw new Error('"digestInto() output" expected to be of length >=' + min);
+  }
+}
+function clean(...arrays) {
+  for (let i = 0;i < arrays.length; i++) {
+    arrays[i].fill(0);
+  }
+}
+function createView(arr) {
+  return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
+}
+function rotr(word, shift) {
+  return word << 32 - shift | word >>> shift;
+}
+function createHasher(hashCons, info = {}) {
+  const hashC = (msg, opts) => hashCons(opts).update(msg).digest();
+  const tmp = hashCons(undefined);
+  hashC.outputLen = tmp.outputLen;
+  hashC.blockLen = tmp.blockLen;
+  hashC.create = (opts) => hashCons(opts);
+  Object.assign(hashC, info);
+  return Object.freeze(hashC);
+}
+var oidNist = (suffix) => ({
+  oid: Uint8Array.from([6, 9, 96, 134, 72, 1, 101, 3, 4, 2, suffix])
+});
+
+// node_modules/@noble/hashes/_md.js
+function Chi(a, b, c) {
+  return a & b ^ ~a & c;
+}
+function Maj(a, b, c) {
+  return a & b ^ a & c ^ b & c;
+}
+
+class HashMD {
+  blockLen;
+  outputLen;
+  padOffset;
+  isLE;
+  buffer;
+  view;
+  finished = false;
+  length = 0;
+  pos = 0;
+  destroyed = false;
+  constructor(blockLen, outputLen, padOffset, isLE) {
+    this.blockLen = blockLen;
+    this.outputLen = outputLen;
+    this.padOffset = padOffset;
+    this.isLE = isLE;
+    this.buffer = new Uint8Array(blockLen);
+    this.view = createView(this.buffer);
+  }
+  update(data) {
+    aexists(this);
+    abytes(data);
+    const { view, buffer, blockLen } = this;
+    const len = data.length;
+    for (let pos = 0;pos < len; ) {
+      const take = Math.min(blockLen - this.pos, len - pos);
+      if (take === blockLen) {
+        const dataView = createView(data);
+        for (;blockLen <= len - pos; pos += blockLen)
+          this.process(dataView, pos);
+        continue;
+      }
+      buffer.set(data.subarray(pos, pos + take), this.pos);
+      this.pos += take;
+      pos += take;
+      if (this.pos === blockLen) {
+        this.process(view, 0);
+        this.pos = 0;
+      }
+    }
+    this.length += data.length;
+    this.roundClean();
+    return this;
+  }
+  digestInto(out) {
+    aexists(this);
+    aoutput(out, this);
+    this.finished = true;
+    const { buffer, view, blockLen, isLE } = this;
+    let { pos } = this;
+    buffer[pos++] = 128;
+    clean(this.buffer.subarray(pos));
+    if (this.padOffset > blockLen - pos) {
+      this.process(view, 0);
+      pos = 0;
+    }
+    for (let i = pos;i < blockLen; i++)
+      buffer[i] = 0;
+    view.setBigUint64(blockLen - 8, BigInt(this.length * 8), isLE);
+    this.process(view, 0);
+    const oview = createView(out);
+    const len = this.outputLen;
+    if (len % 4)
+      throw new Error("_sha2: outputLen must be aligned to 32bit");
+    const outLen = len / 4;
+    const state = this.get();
+    if (outLen > state.length)
+      throw new Error("_sha2: outputLen bigger than state");
+    for (let i = 0;i < outLen; i++)
+      oview.setUint32(4 * i, state[i], isLE);
+  }
+  digest() {
+    const { buffer, outputLen } = this;
+    this.digestInto(buffer);
+    const res = buffer.slice(0, outputLen);
+    this.destroy();
+    return res;
+  }
+  _cloneInto(to) {
+    to ||= new this.constructor;
+    to.set(...this.get());
+    const { blockLen, buffer, length, finished, destroyed, pos } = this;
+    to.destroyed = destroyed;
+    to.finished = finished;
+    to.length = length;
+    to.pos = pos;
+    if (length % blockLen)
+      to.buffer.set(buffer);
+    return to;
+  }
+  clone() {
+    return this._cloneInto();
+  }
+}
+var SHA256_IV = /* @__PURE__ */ Uint32Array.from([
+  1779033703,
+  3144134277,
+  1013904242,
+  2773480762,
+  1359893119,
+  2600822924,
+  528734635,
+  1541459225
+]);
+
+// node_modules/@noble/hashes/sha2.js
+var SHA256_K = /* @__PURE__ */ Uint32Array.from([
+  1116352408,
+  1899447441,
+  3049323471,
+  3921009573,
+  961987163,
+  1508970993,
+  2453635748,
+  2870763221,
+  3624381080,
+  310598401,
+  607225278,
+  1426881987,
+  1925078388,
+  2162078206,
+  2614888103,
+  3248222580,
+  3835390401,
+  4022224774,
+  264347078,
+  604807628,
+  770255983,
+  1249150122,
+  1555081692,
+  1996064986,
+  2554220882,
+  2821834349,
+  2952996808,
+  3210313671,
+  3336571891,
+  3584528711,
+  113926993,
+  338241895,
+  666307205,
+  773529912,
+  1294757372,
+  1396182291,
+  1695183700,
+  1986661051,
+  2177026350,
+  2456956037,
+  2730485921,
+  2820302411,
+  3259730800,
+  3345764771,
+  3516065817,
+  3600352804,
+  4094571909,
+  275423344,
+  430227734,
+  506948616,
+  659060556,
+  883997877,
+  958139571,
+  1322822218,
+  1537002063,
+  1747873779,
+  1955562222,
+  2024104815,
+  2227730452,
+  2361852424,
+  2428436474,
+  2756734187,
+  3204031479,
+  3329325298
+]);
+var SHA256_W = /* @__PURE__ */ new Uint32Array(64);
+
+class SHA2_32B extends HashMD {
+  constructor(outputLen) {
+    super(64, outputLen, 8, false);
+  }
+  get() {
+    const { A, B, C, D, E, F, G, H } = this;
+    return [A, B, C, D, E, F, G, H];
+  }
+  set(A, B, C, D, E, F, G, H) {
+    this.A = A | 0;
+    this.B = B | 0;
+    this.C = C | 0;
+    this.D = D | 0;
+    this.E = E | 0;
+    this.F = F | 0;
+    this.G = G | 0;
+    this.H = H | 0;
+  }
+  process(view, offset) {
+    for (let i = 0;i < 16; i++, offset += 4)
+      SHA256_W[i] = view.getUint32(offset, false);
+    for (let i = 16;i < 64; i++) {
+      const W15 = SHA256_W[i - 15];
+      const W2 = SHA256_W[i - 2];
+      const s0 = rotr(W15, 7) ^ rotr(W15, 18) ^ W15 >>> 3;
+      const s1 = rotr(W2, 17) ^ rotr(W2, 19) ^ W2 >>> 10;
+      SHA256_W[i] = s1 + SHA256_W[i - 7] + s0 + SHA256_W[i - 16] | 0;
+    }
+    let { A, B, C, D, E, F, G, H } = this;
+    for (let i = 0;i < 64; i++) {
+      const sigma1 = rotr(E, 6) ^ rotr(E, 11) ^ rotr(E, 25);
+      const T1 = H + sigma1 + Chi(E, F, G) + SHA256_K[i] + SHA256_W[i] | 0;
+      const sigma0 = rotr(A, 2) ^ rotr(A, 13) ^ rotr(A, 22);
+      const T2 = sigma0 + Maj(A, B, C) | 0;
+      H = G;
+      G = F;
+      F = E;
+      E = D + T1 | 0;
+      D = C;
+      C = B;
+      B = A;
+      A = T1 + T2 | 0;
+    }
+    A = A + this.A | 0;
+    B = B + this.B | 0;
+    C = C + this.C | 0;
+    D = D + this.D | 0;
+    E = E + this.E | 0;
+    F = F + this.F | 0;
+    G = G + this.G | 0;
+    H = H + this.H | 0;
+    this.set(A, B, C, D, E, F, G, H);
+  }
+  roundClean() {
+    clean(SHA256_W);
+  }
+  destroy() {
+    this.set(0, 0, 0, 0, 0, 0, 0, 0);
+    clean(this.buffer);
+  }
+}
+
+class _SHA256 extends SHA2_32B {
+  A = SHA256_IV[0] | 0;
+  B = SHA256_IV[1] | 0;
+  C = SHA256_IV[2] | 0;
+  D = SHA256_IV[3] | 0;
+  E = SHA256_IV[4] | 0;
+  F = SHA256_IV[5] | 0;
+  G = SHA256_IV[6] | 0;
+  H = SHA256_IV[7] | 0;
+  constructor() {
+    super(32);
+  }
+}
+var sha256 = /* @__PURE__ */ createHasher(() => new _SHA256, /* @__PURE__ */ oidNist(1));
+
+// src/platform-crypto.ts
+async function sha2562(bytes) {
+  return Array.from(sha256(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// src/dvs2/ext/tables/range.ts
+var DVS_RANGE_CONFIG_SQL = `CREATE TABLE IF NOT EXISTS "_dvs_config" (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  snapshotInterval INTEGER NOT NULL CHECK (typeof(snapshotInterval) = 'integer' AND snapshotInterval > 0),
+  lastId INTEGER NOT NULL CHECK (typeof(lastId) = 'integer' AND lastId >= -1))`;
+var DVS_VERSIONS_SQL = `CREATE TABLE IF NOT EXISTS "_dvs_versions" (
+  id INTEGER PRIMARY KEY, fid BLOB NOT NULL UNIQUE CHECK (typeof(fid) = 'blob' AND length(fid) = 16))`;
+function rangeTableName(name) {
+  return "_dvs_range_" + name;
+}
+function createRangeSql(name) {
+  return `CREATE TABLE IF NOT EXISTS ${quoteIdentifier(rangeTableName(name))} (
+    start INTEGER NOT NULL, end INTEGER NOT NULL CHECK (end > start),
+    rid BLOB NOT NULL CHECK (typeof(rid) = 'blob' AND length(rid) = 16),
+    PRIMARY KEY (start,rid)) WITHOUT ROWID`;
+}
+function createIndexViewSql(name, interval) {
+  return `CREATE VIEW IF NOT EXISTS ${quoteIdentifier(indexTableName(name))} AS
+    ${rangeIndexQuery(name, interval)}`;
+}
+function rangeIndexQuery(name, interval) {
+  return `SELECT v.fid, r.rid FROM _dvs_versions AS v JOIN ${quoteIdentifier(rangeTableName(name))} AS r
+      ON r.start BETWEEN (v.id / ${interval}) * ${interval} AND v.id AND r.end > v.id`;
+}
+var segmentEnd = "(lastId / snapshotInterval + 1) * snapshotInterval";
+var nextBase = `CASE WHEN lastId < 0 THEN 0 ELSE ${segmentEnd} END`;
+var current = "(SELECT lastId FROM _dvs_config)";
+var base = "(SELECT lastId / snapshotInterval * snapshotInterval FROM _dvs_config)";
+function allocateVersion(source, target, branch) {
+  const append = source && !branch;
+  return [
+    {
+      kind: "write",
+      sql: `UPDATE _dvs_config SET lastId = ${append ? "CASE WHEN lastId = (SELECT id FROM _dvs_versions WHERE fid = ?) THEN lastId + 1 ELSE " + nextBase + " END" : nextBase}
+        ${source ? "WHERE EXISTS (SELECT 1 FROM _dvs_versions WHERE fid = ?)" : ""}`,
+      binds: source ? append ? [source, source] : [source] : [],
+      expectChanges: 1
+    },
+    {
+      kind: "write",
+      sql: "INSERT INTO _dvs_versions (id,fid) SELECT lastId,? FROM _dvs_config",
+      binds: [target],
+      expectChanges: 1
+    }
+  ];
+}
+function copySnapshot(schema, source, remap = false) {
+  return {
+    kind: "write",
+    sql: `INSERT INTO ${quoteIdentifier(rangeTableName(schema.name))} (start,end,rid)
+      SELECT lastId, ${segmentEnd}, idx.rid FROM _dvs_config CROSS JOIN ${quoteIdentifier(schema.indexName)} AS idx
+      WHERE ${remap ? "lastId > (SELECT id FROM _dvs_versions WHERE fid = ?)" : "lastId % snapshotInterval = 0"} AND idx.fid = ?`,
+    binds: remap ? [source, source] : [source]
+  };
+}
+function prepareEdit(fid, tables) {
+  return [
+    {
+      kind: "write",
+      sql: `UPDATE _dvs_config SET lastId = ${nextBase} WHERE lastId > (SELECT id FROM _dvs_versions WHERE fid = ?)`,
+      binds: [fid]
+    },
+    ...tables.filter((schema) => schema.useVersion !== false).map((schema) => copySnapshot(schema, fid, true)),
+    { kind: "write", sql: `UPDATE _dvs_versions SET id = ${current} WHERE fid = ?`, binds: [fid], expectChanges: 1 }
+  ];
+}
+function addRange(name, rid) {
+  return {
+    kind: "write",
+    sql: `INSERT INTO ${quoteIdentifier(rangeTableName(name))} (start,end,rid) SELECT lastId, ${segmentEnd}, ? FROM _dvs_config`,
+    binds: [rid],
+    expectChanges: 1
+  };
+}
+function endRange(name, rid) {
+  const range = quoteIdentifier(rangeTableName(name));
+  return [
+    { kind: "write", sql: `DELETE FROM ${range} WHERE start = ${current} AND rid = ?`, binds: [rid] },
+    {
+      kind: "write",
+      sql: `UPDATE ${range} SET end = ${current} WHERE start >= ${base} AND start < ${current} AND end > ${current} AND rid = ?`,
+      binds: [rid]
+    }
+  ];
+}
+
+// src/dvs2/ext/tables/worldbook.ts
+var import_semver2 = __toESM(require_semver2(), 1);
+
+// src/dvs2/compat/lorebook.ts
+function parseLegacyLorebookTags(name) {
+  const has = (tag) => new RegExp(`\\[DVS_${tag}\\]`, "i").test(name);
+  const metadata = [
+    ["DDL", "ddl"],
+    ["INIT", "init"],
+    ["VERSION", "version"]
+  ];
+  const found = metadata.filter(([tag]) => has(tag));
+  if (found.length > 1)
+    throw new Error(`DVS 元数据用途冲突：${name}`);
+  if (found.length)
+    return { metadata: found[0][1], stages: [] };
+  const purposes = ["RULES", "DATA", "VAR_COT", "FILTER_RULES", "PLOT"].filter(has);
+  if (purposes.length > 1)
+    throw new Error(`DVS 旧条目专用用途冲突：${name}`);
+  const purpose = purposes[0];
+  if (purpose === "RULES" || purpose === "DATA" || purpose === "VAR_COT")
+    return { stages: ["ai"], ai: purpose === "RULES" ? "rules" : purpose === "DATA" ? "data" : "cot" };
+  if (purpose === "FILTER_RULES" || purpose === "PLOT")
+    return { stages: has("FILTER_SKIP") ? [] : ["user"], user: purpose === "PLOT" ? "plot" : "filter_rules" };
+  const narrative = has("NAR") || !has("VAR");
+  const ai = has("VAR") || !has("NAR");
+  const stages = [];
+  if (narrative)
+    stages.push("narrative");
+  if (narrative && !has("FILTER_SKIP"))
+    stages.push("user");
+  if (ai)
+    stages.push("ai");
+  return { stages, ...has("FILTER") && !has("FILTER_SKIP") && narrative ? { user: "filterable" } : {} };
+}
+function legacyMetadataSuffix(name) {
+  return /^\[DVS_(?:DDL|INIT|VERSION)\](.*)$/i.exec(name)?.[1];
+}
+
+// src/shared/extension-entry.ts
+var extensionTag = "[DVS:扩展]";
+var tag = /\[DVS:扩展\]/i;
+function extensionEntryName(name) {
+  return name && tag.test(name) ? name.replace(tag, "").trim() : undefined;
+}
+function isExtensionEntry(name) {
+  return !!name && tag.test(name);
+}
+
+// src/dvs2/lorebook-tags.ts
+var promptPurposes = [
+  "剧情规划",
+  "筛选规则",
+  "世界书筛选规则",
+  "变量筛选规则",
+  "变量规则",
+  "变量数据",
+  "变量COT"
+];
+function extensionPurpose(name) {
+  const business = extensionEntryName(name);
+  return business && promptPurposes.find((purpose) => business.startsWith(purpose + "·"));
+}
+function promptTags(name) {
+  const purpose = extensionPurpose(name);
+  return purpose ? parseStages(`[DVS:${purpose}]`) : parseLorebookTags(name);
+}
+function splitStoryTags(name) {
+  let only = false, exclude = false;
+  const ordinary = name.includes("编剧") ? name.replace(/\[DVS:([^\]]*)\]/gi, (block, body) => {
+    const words = body.split(/[,;]/).map((word) => word.trim());
+    if (!words.includes("编剧") && !words.includes("非编剧"))
+      return block;
+    only ||= words.includes("编剧");
+    exclude ||= words.includes("非编剧");
+    const rest = words.filter((word) => word !== "编剧" && word !== "非编剧");
+    return rest.length ? "[DVS:" + rest.join(",") + "]" : "";
+  }) : name;
+  return { ordinary, only, exclude };
+}
+function parseLorebookTags(name) {
+  if (isExtensionEntry(name))
+    return { stages: [] };
+  const { ordinary, only, exclude } = splitStoryTags(name);
+  const tags = parseStages(ordinary);
+  if (only === exclude || tags.metadata)
+    return tags;
+  if (exclude)
+    return { ...tags, storyQuestions: "exclude" };
+  return { stages: [], storyQuestions: "only", ...tags.user === "filterable" && { user: "filterable" } };
+}
+function parseStages(name) {
+  const owned = /^\[DVS:(DDL|初始化):([^:\[\],;]+)\](?!.*\[DVS[:_])/i.exec(name);
+  if (owned)
+    return { stages: [], metadata: owned[1].toUpperCase() === "DDL" ? "ddl" : "init", owner: owned[2] };
+  const blocks = [...name.matchAll(/\[DVS:([^\]]*)\]/gi)];
+  if (!blocks.length)
+    return parseLegacyLorebookTags(name);
+  if (/\[DVS_[^\]]*\]/i.test(name))
+    throw new Error(`DVS 条目不能混用新旧标签：${name}`);
+  const words = new Set(blocks.flatMap((match) => match[1].split(/[,;]/).map((word) => word.trim())));
+  const tags = { stages: [] };
+  const stages = new Set;
+  const assign = (key, value) => {
+    if (tags[key] && tags[key] !== value)
+      throw new Error(`DVS 条目同组用途冲突：${name}`);
+    tags[key] = value;
+  };
+  for (const word of words) {
+    switch (word.toUpperCase()) {
+      case "DDL":
+        assign("metadata", "ddl");
+        break;
+      case "初始化":
+        assign("metadata", "init");
+        break;
+      case "版本":
+        assign("metadata", "version");
+        break;
+      case "正文":
+        stages.add("narrative");
+        break;
+      case "预处理":
+        stages.add("user");
+        break;
+      case "后处理":
+        stages.add("ai");
+        break;
+      case "可筛选":
+        assign("user", "filterable");
+        stages.add("user");
+        break;
+      case "筛选规则":
+        assign("user", "filter_rules");
+        stages.add("user");
+        break;
+      case "世界书筛选规则":
+        assign("user", "lorebook_filter_rules");
+        stages.add("user");
+        break;
+      case "变量筛选规则":
+        assign("user", "table_filter_rules");
+        stages.add("user");
+        break;
+      case "剧情规划":
+        assign("user", "plot");
+        stages.add("user");
+        break;
+      case "变量规则":
+        assign("ai", "rules");
+        stages.add("ai");
+        break;
+      case "变量数据":
+        assign("ai", "data");
+        stages.add("ai");
+        break;
+      case "变量COT":
+        assign("ai", "cot");
+        stages.add("ai");
+        break;
+      default:
+        throw new Error(`DVS 条目标签无法识别：${word || "(空)"}；${name}`);
+    }
+  }
+  tags.stages = tags.metadata ? [] : [...stages];
+  return tags;
+}
+function parseMetadataSuffix(name) {
+  name = splitStoryTags(name).ordinary;
+  return /^\[DVS:(?:(?:DDL|初始化)(?::[^:\[\],;]+)?|版本)\](.*)$/i.exec(name)?.[1] ?? legacyMetadataSuffix(name);
+}
+function isUserRule(tags) {
+  return tags.user === "filter_rules" || tags.user === "lorebook_filter_rules" || tags.user === "table_filter_rules" || tags.user === "plot";
+}
+
+// src/shared/worldbook-compression-format.ts
+function isEagerContent(content) {
+  return typeof content === "string" && /^DVS-BROTLI-(?:U20|BASE64)(?:\r?\n|$)/.test(content);
+}
+function isCompressedContent(content) {
+  return typeof content === "string" && /^DVS-(?:LAZY-)?BROTLI-(?:U20|BASE64)(?:\r?\n|$)/.test(content);
+}
+function decodePayload(content) {
+  return content.replace(/^DVS-LAZY-/, "DVS-").replaceAll("\\x3c%", "<%");
+}
+function isCompressedScript(text) {
+  return typeof text === "string" && text.startsWith("//") && isEagerContent(text.slice(2));
+}
+function uncommentCompressedScript(text) {
+  const newline = text.indexOf(`
+`);
+  if (newline < 0 || !text.startsWith("//", newline + 1))
+    throw new Error("脚本缺少压缩正文。");
+  return text.slice(2, newline + 1) + text.slice(newline + 3).replaceAll("\\x3c", "<");
+}
+
+// src/dvs2/worldbook.ts
+function mayHaveTavernMacros(text) {
+  return /\{\{|\\[{}]|<(?:user|bot|char|charifnotgroup|group)>/i.test(text);
+}
+function worldbookEntryName(name) {
+  return name.replace(/\[DVS(?::|_)[^\]]*\]/gi, "").trim();
+}
+function allowsWorldbookStage(name, stage) {
+  const tags = parseLorebookTags(name);
+  return !tags.metadata && tags.stages.includes(stage === "variable" ? "ai" : "narrative") && (stage !== "variable" || !tags.ai);
+}
+function sortWorldbookEntries(entries) {
+  for (const entry of entries)
+    if (!Number.isFinite(entry.order))
+      throw new Error(`DVS 世界书条目顺序无效：${entry.book} / ${entry.name}`);
+  return [...entries].sort((a, b) => a.order - b.order);
+}
+async function readWorldbooks(reader, avatar, assertCurrent, kind = "ordinary") {
+  assertCurrent();
+  const names = reader.getCharWorldbookNames(avatar);
+  const books = [...new Set([names.primary, ...names.additional].filter((name) => !!name))];
+  const result = [];
+  for (const book of books) {
+    const entries = await reader.getWorldbook(book);
+    assertCurrent();
+    for (const entry of entries) {
+      if (isExtensionEntry(entry.name) !== (kind === "extension"))
+        continue;
+      if (kind === "ordinary" && isCompressedContent(entry.content))
+        throw new Error(`世界书“${book}”条目“${entry.name}”（uid ${entry.uid}）仍是压缩正文，请从已解压的角色卡重新导入世界书。`);
+      result.push({
+        book,
+        uid: entry.uid,
+        name: entry.name,
+        content: entry.content,
+        enabled: entry.enabled,
+        order: entry.position.order
+      });
+    }
+  }
+  return result;
+}
+
+// src/dvs2/ext/tables/worldbook.ts
+function strictVersion(version) {
+  const parsed = import_semver2.parse(version, { loose: false });
+  if (!parsed || `${parsed.version}${parsed.build.length ? `+${parsed.build.join(".")}` : ""}` !== version)
+    throw new Error(`DVS DDL 版本必须是完整 SemVer major.minor.patch：${version}`);
+  return version;
+}
+function migrations(entries, current) {
+  const selected = entries.filter((entry) => parseLorebookTags(entry.name).metadata === "ddl").map((entry) => {
+    const suffix = parseMetadataSuffix(entry.name);
+    if (!suffix?.startsWith("v"))
+      throw new Error(`DDL 条目名称无效：${entry.book} / ${entry.name}`);
+    return { ...entry, version: strictVersion(suffix.slice(1)) };
+  }).sort((a, b) => import_semver2.compare(a.version, b.version));
+  if (!selected.length)
+    throw new Error("角色卡绑定世界书中没有 DVS DDL 版本条目。");
+  for (let i = 1;i < selected.length; i++)
+    if (import_semver2.compare(selected[i - 1].version, selected[i].version) === 0)
+      throw new Error(`DVS DDL 同版本条目有歧义：${selected[i - 1].name} 与 ${selected[i].name}`);
+  if (current !== null) {
+    strictVersion(current);
+    if (import_semver2.compare(selected.at(-1).version, current) < 0)
+      throw new Error(`角色卡 DDL ${selected.at(-1).version} 低于聊天已成功版本 ${current}，不能自动降级。`);
+  }
+  return selected.filter((entry) => current === null || import_semver2.compare(entry.version, current) > 0);
+}
+function initializationEntry(entries, welcomeId) {
+  return sortWorldbookEntries(entries.filter((entry) => {
+    if (parseLorebookTags(entry.name).metadata !== "init")
+      return false;
+    const suffix = parseMetadataSuffix(entry.name);
+    if (suffix === "welcome_*")
+      return true;
+    const numbers = /^welcome_(\d+(?:,\d+)*)$/.exec(suffix ?? "")?.[1];
+    return numbers !== undefined && numbers.split(",").includes(String(welcomeId));
+  }));
+}
+
+// src/dvs2/ids.ts
+function identifierBytes2(value) {
+  if (!ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== "[object Uint8Array]" || value.byteLength !== 16)
+    throw new Error("DVS 标识必须是 16 字节 BLOB。");
+  return new Uint8Array(value);
+}
+function hex2(value) {
+  return [...identifierBytes2(value)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+function formatUuid2(value) {
+  const text = hex2(value);
+  return `${text.slice(0, 8)}-${text.slice(8, 12)}-${text.slice(12, 16)}-${text.slice(16, 20)}-${text.slice(20)}`;
+}
+
+// src/scoped-database-repair-rules.ts
+var scopedValueKey = (value) => JSON.stringify(value, (_key, cell) => cell instanceof Uint8Array ? { bytes: Array.from(cell) } : cell);
+var reason = (code, object) => ({ code, ...object ? { object } : {} });
+var sameRows = (a, b) => scopedValueKey(a.map(scopedValueKey).sort()) === scopedValueKey(b.map(scopedValueKey).sort());
+var project = (table, columns) => columns.every((column) => table.columns.includes(column)) ? table.rows.map((row) => columns.map((column) => row[table.columns.indexOf(column)])) : table.rows.length ? undefined : [];
+var unique = (rows) => [...new Map(rows.map((row) => [scopedValueKey(row), row])).values()];
+function helperMetadataIdentities(table) {
+  const identities = new Map;
+  for (const row of table ? project(table, ["key", "value"]) ?? [] : []) {
+    if (row[0] !== "identity" || typeof row[1] !== "string")
+      continue;
+    try {
+      const value = JSON.parse(row[1]);
+      if (!value || typeof value !== "object" || !isUuid(value.charDbId))
+        continue;
+      let identity;
+      if (value.scope === "char" && value.chatDbId === undefined)
+        identity = { scope: "char", charDbId: value.charDbId };
+      else if (value.scope === "chat" && isUuid(value.chatDbId))
+        identity = { scope: "chat", charDbId: value.charDbId, chatDbId: value.chatDbId };
+      else
+        continue;
+      identities.set(scopedValueKey(identity), identity);
+    } catch {}
+  }
+  return [...identities.values()].sort((a, b) => scopedValueKey(a).localeCompare(scopedValueKey(b)));
+}
+var validIdentifier = (value) => {
+  try {
+    identifierBytes2(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+function decideHelperMetadata(table, identity) {
+  const expected = JSON.stringify(identity);
+  if (!table)
+    return { kind: "repair", rows: [["identity", expected]], reasons: [reason("restore-identity", "__stsh_meta")] };
+  const rows = project(table, ["key", "value"]);
+  if (!rows)
+    return { kind: "blocked", rows: [], reasons: [reason("metadata-columns-unavailable", table.name)] };
+  const values = new Map, nullKeys = [];
+  for (const row of rows) {
+    if (row[0] !== null && typeof row[0] !== "string" || typeof row[1] !== "string")
+      return { kind: "blocked", rows: [], reasons: [reason("metadata-value-unavailable", table.name)] };
+    if (row[0] === null) {
+      nullKeys.push(row);
+      continue;
+    }
+    const old = values.get(row[0]);
+    if (old && old[1] !== row[1]) {
+      if (row[0] !== "identity")
+        return { kind: "blocked", rows: [], reasons: [reason("metadata-conflict", table.name)] };
+      values.set("identity", ["identity", expected]);
+    } else
+      values.set(row[0], row);
+  }
+  const old = values.get("identity");
+  let parsed;
+  try {
+    const value = old ? JSON.parse(old[1]) : undefined;
+    if (value && typeof value === "object" && !Array.isArray(value))
+      parsed = value;
+  } catch {}
+  const matches = parsed?.scope === identity.scope && parsed.charDbId === identity.charDbId && parsed.chatDbId === identity.chatDbId;
+  if (!matches) {
+    const next = { ...parsed, ...identity };
+    if (identity.scope === "char")
+      delete next.chatDbId;
+    values.set("identity", ["identity", JSON.stringify(next)]);
+  }
+  const retained = [...values.values(), ...nullKeys];
+  const changed = !table.matches || !sameRows(rows, retained);
+  return {
+    kind: changed ? "repair" : "none",
+    rows: retained,
+    reasons: changed ? [reason("restore-identity", table.name)] : []
+  };
+}
+function decideDvsVersion(table) {
+  const rows = table ? project(table, ["singleton", "version"]) : undefined;
+  if (!rows?.length)
+    return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-lost", "_dvs_version")] };
+  const versions = new Set;
+  for (const row of rows) {
+    try {
+      if (typeof row[1] !== "string")
+        throw Error();
+      strictVersion(row[1]);
+      versions.add(row[1]);
+    } catch {
+      return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-lost", "_dvs_version")] };
+    }
+  }
+  if (versions.size !== 1)
+    return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-conflict", "_dvs_version")] };
+  const retained = [[1, [...versions][0]]], changed = !table.matches || !sameRows(rows, retained);
+  return {
+    kind: changed ? "repair" : "none",
+    rows: retained,
+    reasons: changed ? [reason("rebuild-dvs-table", "_dvs_version")] : []
+  };
+}
+function decideDvsCounter(table) {
+  const rows = table ? project(table, ["singleton", "successful_updates"]) : undefined;
+  const valid = rows?.every((row) => row[0] === 1 && typeof row[1] === "number" && Number.isSafeInteger(row[1]) && row[1] >= 0);
+  const distinct = rows ? unique(rows) : [];
+  const retained = valid && distinct.length === 1 ? distinct : [[1, 0]];
+  const changed = !table?.matches || !rows || !sameRows(rows, retained);
+  return {
+    kind: changed ? "repair" : "none",
+    rows: retained,
+    reasons: changed ? [reason(valid && distinct.length === 1 ? "rebuild-dvs-table" : "reset-gc-counter", "_dvs_gc_counter")] : []
+  };
+}
+function normalizeDvsIndex(rows, entities, useVersion = true) {
+  const rids = new Set(entities.rids.filter(validIdentifier).map(scopedValueKey));
+  const retained = unique(rows.filter((row) => (useVersion ? validIdentifier(row[0]) : row[0] === 0 || row[0] === 128) && validIdentifier(row[1]) && (entities.state !== "known" || rids.has(scopedValueKey(row[1])))));
+  return { rows: retained, removed: rows.length - retained.length };
+}
+function decideDvsTables(facts) {
+  const result = { kind: "none", repairs: [], reasons: [] };
+  const dvs = facts.objects.filter((object) => object.name.startsWith("_dvs_"));
+  if (!dvs.length)
+    return result;
+  if (facts.rangeStructure?.invalidObject)
+    return {
+      kind: "blocked",
+      repairs: [],
+      reasons: [reason("unknown-dvs-structure", facts.rangeStructure.invalidObject)]
+    };
+  if (dvs.some((object) => object.type === "table" && !["_dvs_version", "_dvs_gc_counter", "_dvs_ext_version", "_dvs_pending_init"].includes(object.name) && !(facts.rangeStructure && (["_dvs_config", "_dvs_versions"].includes(object.name) || object.name.startsWith("_dvs_range_"))) && !object.name.startsWith("_dvs_index_")))
+    return { kind: "blocked", repairs: [], reasons: [reason("unknown-dvs-structure")] };
+  for (const name of facts.expectedIndexes)
+    if (!facts.tables.some((table) => table.name === name) && !(facts.rangeStructure && dvs.some((object) => object.name === name && object.type === "view")))
+      return { kind: "reset-required", repairs: [], reasons: [reason("dvs-index-history-lost", name)] };
+  for (const [name, columns, decide] of [
+    ["_dvs_version", ["singleton", "version"], decideDvsVersion],
+    ["_dvs_gc_counter", ["singleton", "successful_updates"], decideDvsCounter]
+  ]) {
+    const decision = decide(facts.tables.find((table) => table.name === name));
+    result.reasons.push(...decision.reasons);
+    if (decision.kind === "reset-required" || decision.kind === "blocked")
+      return { kind: decision.kind, repairs: [], reasons: result.reasons };
+    if (decision.kind === "repair")
+      result.repairs.push({ name, columns, rows: decision.rows });
+  }
+  const ext = facts.tables.find((table) => table.name === "_dvs_ext_version");
+  if (ext && !ext.matches) {
+    const rows = project(ext, ["key", "version"]);
+    if (!rows || rows.some(([key, version]) => typeof key !== "string" || !key || typeof version !== "string") || new Set(rows.map((row) => row[0])).size !== rows.length)
+      return { kind: "blocked", repairs: [], reasons: [reason("dvs-version-conflict", ext.name)] };
+    result.repairs.push({ name: ext.name, columns: ["key", "version"], rows });
+    result.reasons.push(reason("rebuild-dvs-table", ext.name));
+  }
+  for (const table of facts.tables.filter((table) => table.name.startsWith("_dvs_index_"))) {
+    if (facts.rangeStructure && table.useVersion !== false)
+      return { kind: "blocked", repairs: [], reasons: [reason("unknown-dvs-structure", table.name)] };
+    const rows = project(table, ["fid", "rid"]);
+    if (!rows)
+      return {
+        kind: "reset-required",
+        repairs: [],
+        reasons: [...result.reasons, reason("dvs-index-history-lost", table.name)]
+      };
+    const business = facts.tables.find((candidate) => candidate.name === table.name.slice("_dvs_index_".length));
+    const ridColumn = business?.columns.indexOf("rid") ?? -1;
+    const normalized = normalizeDvsIndex(rows, {
+      state: business && ridColumn >= 0 ? "known" : "unknown",
+      rids: business && ridColumn >= 0 ? business.rows.map((row) => row[ridColumn]) : []
+    }, table.useVersion);
+    if (!table.matches || !sameRows(rows, normalized.rows)) {
+      result.repairs.push({ name: table.name, columns: ["fid", "rid"], rows: normalized.rows });
+      result.reasons.push(reason(normalized.removed ? "remove-invalid-dvs-records" : "rebuild-dvs-table", table.name));
+    }
+  }
+  result.kind = result.repairs.length ? "repair" : "none";
+  return result;
+}
+function decideScopedRepair(facts, identity, options = {}) {
+  if (facts.readFailure)
+    return {
+      kind: facts.readFailure === "database" ? "reset-required" : "blocked",
+      repairs: [],
+      reasons: [reason(facts.readFailure === "database" ? "sqlite-unreadable" : "file-unreadable")]
+    };
+  const wrongObject = facts.objects.find((object) => (object.name === "__stsh_meta" || object.name === "_dvs_version" || object.name === "_dvs_ext_version" || object.name === "_dvs_gc_counter" || object.name.startsWith("_dvs_index_")) && object.type !== "table" && !(facts.rangeStructure && object.type === "view" && object.name.startsWith("_dvs_index_")) && object.sql !== null);
+  if (wrongObject)
+    return { kind: "blocked", repairs: [], reasons: [reason("object-kind", wrongObject.name)] };
+  const meta = facts.tables.find((table) => table.name === "__stsh_meta");
+  const metadata = !meta && options.requireIdentity === false ? { kind: "none", rows: [], reasons: [] } : decideHelperMetadata(meta, identity);
+  if (metadata.kind === "blocked")
+    return { kind: "blocked", repairs: [], reasons: metadata.reasons };
+  const dvs = decideDvsTables(facts);
+  if (dvs.kind === "blocked" || dvs.kind === "reset-required")
+    return dvs;
+  const repairs = [
+    ...metadata.kind === "repair" ? [{ name: "__stsh_meta", columns: ["key", "value"], rows: metadata.rows }] : [],
+    ...dvs.repairs
+  ];
+  for (const repair of repairs) {
+    const table = facts.tables.find((table) => table.name === repair.name);
+    if (table?.columns.some((column) => !repair.columns.includes(column)))
+      return { kind: "blocked", repairs: [], reasons: [reason("extra-columns", repair.name)] };
+    const dependency = facts.externalForeignKeys.find((ref) => ref.parent === repair.name);
+    if (dependency)
+      return { kind: "blocked", repairs: [], reasons: [reason("external-foreign-key", dependency.table)] };
+  }
+  return { kind: repairs.length ? "repair" : "none", repairs, reasons: [...metadata.reasons, ...dvs.reasons] };
+}
+
+// src/worker/scoped-database-repair.ts
+var quote2 = (value) => `"${value.replaceAll('"', '""')}"`;
+async function inspectDvsRangeStructure(db, objects) {
+  const ranges = objects.filter((object) => object.name.startsWith("_dvs_range_"));
+  const views = objects.filter((object) => object.type === "view" && object.name.startsWith("_dvs_index_"));
+  const config = objects.find((object) => object.name === "_dvs_config");
+  const versions = objects.find((object) => object.name === "_dvs_versions");
+  if (!config && !versions && !ranges.length && !views.length)
+    return;
+  if (config?.type !== "table" || !config.sql || !sameDefinition(config.sql, DVS_RANGE_CONFIG_SQL))
+    return { invalidObject: "_dvs_config" };
+  if (versions?.type !== "table" || !versions.sql || !sameDefinition(versions.sql, DVS_VERSIONS_SQL))
+    return { invalidObject: "_dvs_versions" };
+  const rows = (await db.query({ sql: "SELECT singleton,snapshotInterval,lastId FROM _dvs_config" })).rows;
+  const [singleton, interval, lastId] = rows[0] ?? [];
+  if (rows.length !== 1 || singleton !== 1 || typeof interval !== "number" || !Number.isSafeInteger(interval) || interval < 1 || typeof lastId !== "number" || !Number.isSafeInteger(lastId) || lastId < -1)
+    return { invalidObject: "_dvs_config" };
+  for (const range of ranges) {
+    const name = range.name.slice("_dvs_range_".length);
+    if (range.type !== "table" || !range.sql || !sameDefinition(range.sql, createRangeSql(name)))
+      return { invalidObject: range.name };
+    const view = views.find((view) => view.name === `_dvs_index_${name}`);
+    if (!view?.sql || !sameDefinition(view.sql, createIndexViewSql(name, interval).replace("IF NOT EXISTS ", "")))
+      return { invalidObject: `_dvs_index_${name}` };
+  }
+  for (const view of views) {
+    const rangeName = `_dvs_range_${view.name.slice("_dvs_index_".length)}`;
+    if (!ranges.some((range) => range.name === rangeName))
+      return { invalidObject: rangeName };
+  }
+  return {};
+}
+function definition(name, useVersion = true) {
+  if (name === "__stsh_meta")
+    return { sql: SCOPED_META_TABLE_SQL, columns: ["key", "value"] };
+  if (name === "_dvs_ext_version")
+    return { sql: DVS_EXT_VERSION_TABLE_SQL, columns: ["key", "version"] };
+  if (name === "_dvs_version")
+    return { sql: DVS_VERSION_TABLE_SQL, columns: ["singleton", "version"] };
+  if (name === "_dvs_gc_counter")
+    return { sql: DVS_GC_COUNTER_TABLE_SQL, columns: ["singleton", "successful_updates"] };
+  if (name.startsWith("_dvs_index_"))
+    return { sql: createIndexSql(name.slice("_dvs_index_".length), useVersion), columns: ["fid", "rid"] };
+}
+function validateIdentity(identity, options) {
+  if (!identity || !["char", "chat"].includes(identity.scope) || !isUuid(identity.charDbId) || (identity.scope === "chat" ? !isUuid(identity.chatDbId) : identity.chatDbId !== undefined) || options.expectedIndexes?.some((name) => typeof name !== "string" || !name.startsWith("_dvs_index_") || name.length < 12 || name.includes("\x00")))
+    throw new ServiceError({
+      code: "INVALID_REQUEST",
+      message: "单库修复需要固定角色／聊天身份和有效的已有索引声明。"
+    });
+}
+async function readScopedRepairFacts(db, options = {}) {
+  const facts = {
+    tables: [],
+    objects: [],
+    expectedIndexes: [...new Set(options.expectedIndexes ?? [])].sort(),
+    externalForeignKeys: [],
+    diagnostics: []
+  };
+  try {
+    if (db.availability !== "ready")
+      throw new ServiceError({ code: "LOAD_FAILED", message: "数据库尚未正常打开。" });
+    await db.assertFileExisting();
+    facts.objects = (await db.query({ sql: "SELECT name,type,tbl_name,sql FROM sqlite_master ORDER BY type,name" })).rows.map((row) => ({
+      name: String(row[0]),
+      type: String(row[1]),
+      table: String(row[2]),
+      sql: row[3] === null ? null : String(row[3])
+    }));
+    const rangeStructure = await inspectDvsRangeStructure(db, facts.objects);
+    if (rangeStructure)
+      facts.rangeStructure = rangeStructure;
+    for (const object of facts.objects.filter((object) => object.type === "table" && !object.name.startsWith("sqlite_"))) {
+      try {
+        const fields = (await db.query({ sql: "SELECT name,type FROM pragma_table_xinfo(?) ORDER BY cid", binds: [object.name] })).rows;
+        const columns = fields.map((row) => String(row[0]));
+        const useVersion = object.name.startsWith("_dvs_index_") ? String(fields.find((row) => row[0] === "fid")?.[1]).toUpperCase() !== "INTEGER" : undefined;
+        const rows = (await db.query({ sql: `SELECT ${columns.map(quote2).join(",")} FROM ${quote2(object.name)}` })).rows;
+        rows.sort((a, b) => scopedValueKey(a).localeCompare(scopedValueKey(b)));
+        const expected = definition(object.name, useVersion);
+        facts.tables.push({
+          ...object,
+          columns,
+          rows,
+          ...useVersion !== undefined ? { useVersion } : {},
+          ...expected ? {
+            expectedColumns: expected.columns,
+            matches: object.sql !== null && sameDefinition(object.sql, expected.sql)
+          } : {}
+        });
+        const refs = (await db.query({ sql: 'SELECT "table" FROM pragma_foreign_key_list(?)', binds: [object.name] })).rows;
+        for (const row of refs)
+          if (definition(String(row[0])))
+            facts.externalForeignKeys.push({ table: object.name, parent: String(row[0]) });
+      } catch (error) {
+        facts.readFailure = "read";
+        facts.diagnostics.push({ object: object.name, error: errorData(error) });
+      }
+    }
+  } catch (error) {
+    facts.readFailure = db.loadFailureStage === "database" ? "database" : "read";
+    facts.diagnostics.push({ object: "database", error: errorData(error) });
+  }
+  return facts;
+}
+async function evidence(facts, identity, options) {
+  return sha2562(new TextEncoder().encode(scopedValueKey({ facts, identity, requireIdentity: options.requireIdentity !== false })));
+}
+async function inspect(db, identity, options) {
+  validateIdentity(identity, options);
+  const facts = await readScopedRepairFacts(db, options), decision = decideScopedRepair(facts, identity, options);
+  const plan = {
+    kind: decision.kind,
+    evidence: await evidence(facts, identity, options),
+    objects: [
+      ...new Set([
+        ...decision.repairs.map((repair) => repair.name),
+        ...decision.reasons.flatMap((reason) => reason.object ? [reason.object] : [])
+      ])
+    ],
+    reasons: decision.reasons,
+    identities: helperMetadataIdentities(facts.tables.find((table) => table.name === "__stsh_meta")),
+    ...facts.diagnostics.length ? { diagnostics: facts.diagnostics } : {}
+  };
+  return { facts, decision, plan };
+}
+async function inspectScopedRepair(db, identity, options = {}) {
+  return (await inspect(db, identity, options)).plan;
+}
+function guard2(sql, binds = []) {
+  return {
+    sql: `INSERT INTO temp.__stsh_scoped_repair_guard(value) SELECT CASE WHEN (${sql}) THEN 1 ELSE 0 END`,
+    binds
+  };
+}
+function guardRows(name, columns, rows) {
+  const groups = new Map;
+  for (const row of rows) {
+    const key = scopedValueKey(row), old = groups.get(key);
+    if (old)
+      old.count++;
+    else
+      groups.set(key, { row, count: 1 });
+  }
+  return [
+    guard2(`SELECT count(*)=? FROM ${quote2(name)}`, [rows.length]),
+    ...[...groups.values()].map(({ row, count }) => guard2(`SELECT count(*)=? FROM ${quote2(name)} WHERE ${columns.map((column) => `typeof(${quote2(column)})=typeof(?) AND quote(${quote2(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
+  ];
+}
+function createTable(name, asName, useVersion = true) {
+  const original = definition(name, useVersion).sql.replace("IF NOT EXISTS ", "");
+  const sql = original.replace(`CREATE TABLE ${name === "__stsh_meta" ? name : quote2(name)} `, () => `CREATE TABLE ${quote2(asName)} `);
+  return { sql };
+}
+function compileRepairs(facts, repairs) {
+  const commands = [
+    { sql: "CREATE TEMP TABLE __stsh_scoped_repair_guard(value INTEGER NOT NULL CHECK(value=1))" }
+  ];
+  commands.push(guard2("SELECT count(*)=? FROM sqlite_master", [facts.objects.length]));
+  for (const object of facts.objects)
+    commands.push(guard2("SELECT count(*)=1 FROM sqlite_master WHERE name=? AND type=? AND tbl_name=? AND sql IS ?", [
+      object.name,
+      object.type,
+      object.table,
+      object.sql
+    ]));
+  for (const table of facts.tables)
+    commands.push(...guardRows(table.name, table.columns, table.rows));
+  const copies = repairs.map((repair, index) => ({ ...repair, copy: `__stsh_scoped_copy_${index}` }));
+  for (const repair of copies) {
+    commands.push(createTable(repair.name, repair.copy, facts.tables.find((table) => table.name === repair.name)?.useVersion));
+    for (const row of repair.rows)
+      commands.push({
+        sql: `INSERT INTO ${quote2(repair.copy)}(${repair.columns.map(quote2).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
+        binds: row
+      });
+    commands.push(...guardRows(repair.copy, repair.columns, repair.rows));
+  }
+  for (const repair of copies) {
+    if (facts.tables.some((table) => table.name === repair.name))
+      commands.push({ sql: `DROP TABLE ${quote2(repair.name)}` });
+    commands.push(createTable(repair.name, repair.name, facts.tables.find((table) => table.name === repair.name)?.useVersion), {
+      sql: `INSERT INTO ${quote2(repair.name)}(${repair.columns.map(quote2).join(",")}) SELECT ${repair.columns.map(quote2).join(",")} FROM ${quote2(repair.copy)}`
+    });
+    const extensions = facts.objects.filter((object) => object.table === repair.name && object.sql && ["index", "trigger"].includes(object.type));
+    for (const object of extensions)
+      commands.push({ sql: object.sql });
+    commands.push(...guardRows(repair.name, repair.columns, repair.rows));
+  }
+  for (const table of facts.tables.filter((table) => !repairs.some((repair) => repair.name === table.name)))
+    commands.push(...guardRows(table.name, table.columns, table.rows));
+  for (const repair of copies)
+    commands.push({ sql: `DROP TABLE ${quote2(repair.copy)}` });
+  commands.push({ sql: "DROP TABLE temp.__stsh_scoped_repair_guard" });
+  return commands;
+}
+function verifyRetainedTables(before, after, repairs) {
+  const expectedTables = [
+    ...before.tables.filter((table) => !repairs.some((repair) => repair.name === table.name)),
+    ...repairs
+  ];
+  for (const table of expectedTables) {
+    const { rows: expectedRows, columns: expectedColumns } = table;
+    const actual = after.tables.find((actual) => actual.name === table.name);
+    if (!actual || scopedValueKey(actual.columns) !== scopedValueKey(expectedColumns) || scopedValueKey(actual.rows.map(scopedValueKey).sort()) !== scopedValueKey(expectedRows.map(scopedValueKey).sort()))
+      throw new ServiceError({
+        code: "RESULT_UNCONFIRMED",
+        resultState: "unconfirmed",
+        message: "数据库已保存，但保留内容读回不一致。请重新扫描。"
+      });
+  }
+  for (const object of before.objects.filter((object) => object.sql !== null && !repairs.some((repair) => repair.name === object.name))) {
+    const actual = after.objects.find((actual) => actual.name === object.name && actual.type === object.type);
+    if (!actual || actual.sql !== object.sql)
+      throw new ServiceError({
+        code: "RESULT_UNCONFIRMED",
+        resultState: "unconfirmed",
+        message: "数据库已保存，但用户索引、触发器或视图未能读回确认。请重新扫描。"
+      });
+  }
+}
+async function applyScopedRepair(db, request, options = {}) {
+  const current = await inspect(db, request.identity, options);
+  if (current.plan.evidence !== request.expected?.evidence)
+    return { status: "skipped", plan: current.plan };
+  if (current.plan.kind === "none")
+    return { status: "unchanged", plan: current.plan };
+  if (current.plan.kind !== "repair")
+    return { status: current.plan.kind, plan: current.plan };
+  await db.transaction(compileRepairs(current.facts, current.decision.repairs), undefined, { management: true });
+  await db.refresh();
+  const saved = await inspect(db, request.identity, options);
+  if (saved.plan.kind !== "none") {
+    const original = saved.plan.diagnostics?.[0]?.error;
+    throw new ServiceError({
+      ...original,
+      code: "RESULT_UNCONFIRMED",
+      resultState: "unconfirmed",
+      message: "数据库已保存，但修复读回未通过。请重新扫描。",
+      ...original ? { causeError: original.causeError ?? { name: "ReadbackError", message: original.message } } : {}
+    });
+  }
+  verifyRetainedTables(current.facts, saved.facts, current.decision.repairs);
+  return { status: "repaired", plan: saved.plan };
 }
 
 // src/worker/scan.ts
@@ -12805,10 +13945,13 @@ async function scanDatabase(db, directory, charDbId, chatDbId) {
   try {
     await db.openExisting();
     const rows = async (sql, binds = []) => (await db.query({ sql, binds })).rows;
-    const tables = new Map((await rows("SELECT name,sql FROM sqlite_master WHERE type='table'")).map((row) => [
-      String(row[0]),
-      String(row[1])
-    ]));
+    const objects = (await rows("SELECT name,type,tbl_name,sql FROM sqlite_master WHERE type IN ('table','view')")).map((row) => ({
+      name: String(row[0]),
+      type: String(row[1]),
+      table: String(row[2]),
+      sql: row[3] === null ? null : String(row[3])
+    }));
+    const tables = new Map(objects.filter((object) => object.type === "table" && object.sql !== null).map((object) => [object.name, object.sql]));
     const meta = tables.get("__stsh_meta");
     if (meta !== undefined) {
       result.meta = sameDefinition(meta, SCOPED_META_TABLE_SQL) ? "valid" : "invalid";
@@ -12826,7 +13969,10 @@ async function scanDatabase(db, directory, charDbId, chatDbId) {
         result.identity = "invalid";
       }
     }
-    if ([...tables.keys()].some((name) => name.startsWith("_dvs_"))) {
+    if (objects.some((object) => object.name.startsWith("_dvs_"))) {
+      const rangeStructure = await inspectDvsRangeStructure(db, objects);
+      if (rangeStructure?.invalidObject)
+        result.dvs.push(`DVS 区间索引结构 ${rangeStructure.invalidObject} 缺失或定义、配置不正确。`);
       for (const [name, sql] of [
         ["_dvs_version", DVS_VERSION_TABLE_SQL],
         ["_dvs_gc_counter", DVS_GC_COUNTER_TABLE_SQL]
@@ -12840,9 +13986,17 @@ async function scanDatabase(db, directory, charDbId, chatDbId) {
       const extVersion = tables.get("_dvs_ext_version");
       if (extVersion !== undefined && !sameDefinition(extVersion, DVS_EXT_VERSION_TABLE_SQL))
         result.dvs.push("DVS 系统表 _dvs_ext_version 的定义与当前版本不同。");
-      for (const [name, sql] of tables)
-        if (name.startsWith("_dvs_index_") && !sameDefinition(sql, createIndexSql(name.slice("_dvs_index_".length))) && !sameDefinition(sql, createIndexSql(name.slice("_dvs_index_".length), false)))
+      for (const [name, sql] of tables) {
+        if (!name.startsWith("_dvs_index_"))
+          continue;
+        const businessName = name.slice("_dvs_index_".length);
+        if (sameDefinition(sql, createIndexSql(businessName))) {
+          if (rangeStructure)
+            result.dvs.push(`DVS 区间库中存在旧历史索引表 ${name}。`);
+        } else if (!sameDefinition(sql, createIndexSql(businessName, false))) {
           result.dvs.push(`DVS 索引表 ${name} 的定义与当前版本不同。`);
+        }
+      }
     }
   } catch (error) {
     result.status = "unknown";
@@ -13323,324 +14477,6 @@ class EntityDeletions {
   }
 }
 
-// node_modules/@noble/hashes/utils.js
-/*! noble-hashes - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-function isBytes(a) {
-  return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array";
-}
-function abytes(value, length, title = "") {
-  const bytes = isBytes(value);
-  const len = value?.length;
-  const needsLen = length !== undefined;
-  if (!bytes || needsLen && len !== length) {
-    const prefix = title && `"${title}" `;
-    const ofLen = needsLen ? ` of length ${length}` : "";
-    const got = bytes ? `length=${len}` : `type=${typeof value}`;
-    throw new Error(prefix + "expected Uint8Array" + ofLen + ", got " + got);
-  }
-  return value;
-}
-function aexists(instance, checkFinished = true) {
-  if (instance.destroyed)
-    throw new Error("Hash instance has been destroyed");
-  if (checkFinished && instance.finished)
-    throw new Error("Hash#digest() has already been called");
-}
-function aoutput(out, instance) {
-  abytes(out, undefined, "digestInto() output");
-  const min = instance.outputLen;
-  if (out.length < min) {
-    throw new Error('"digestInto() output" expected to be of length >=' + min);
-  }
-}
-function clean(...arrays) {
-  for (let i = 0;i < arrays.length; i++) {
-    arrays[i].fill(0);
-  }
-}
-function createView(arr) {
-  return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
-}
-function rotr(word, shift) {
-  return word << 32 - shift | word >>> shift;
-}
-function createHasher(hashCons, info = {}) {
-  const hashC = (msg, opts) => hashCons(opts).update(msg).digest();
-  const tmp = hashCons(undefined);
-  hashC.outputLen = tmp.outputLen;
-  hashC.blockLen = tmp.blockLen;
-  hashC.create = (opts) => hashCons(opts);
-  Object.assign(hashC, info);
-  return Object.freeze(hashC);
-}
-var oidNist = (suffix) => ({
-  oid: Uint8Array.from([6, 9, 96, 134, 72, 1, 101, 3, 4, 2, suffix])
-});
-
-// node_modules/@noble/hashes/_md.js
-function Chi(a, b, c) {
-  return a & b ^ ~a & c;
-}
-function Maj(a, b, c) {
-  return a & b ^ a & c ^ b & c;
-}
-
-class HashMD {
-  blockLen;
-  outputLen;
-  padOffset;
-  isLE;
-  buffer;
-  view;
-  finished = false;
-  length = 0;
-  pos = 0;
-  destroyed = false;
-  constructor(blockLen, outputLen, padOffset, isLE) {
-    this.blockLen = blockLen;
-    this.outputLen = outputLen;
-    this.padOffset = padOffset;
-    this.isLE = isLE;
-    this.buffer = new Uint8Array(blockLen);
-    this.view = createView(this.buffer);
-  }
-  update(data) {
-    aexists(this);
-    abytes(data);
-    const { view, buffer, blockLen } = this;
-    const len = data.length;
-    for (let pos = 0;pos < len; ) {
-      const take = Math.min(blockLen - this.pos, len - pos);
-      if (take === blockLen) {
-        const dataView = createView(data);
-        for (;blockLen <= len - pos; pos += blockLen)
-          this.process(dataView, pos);
-        continue;
-      }
-      buffer.set(data.subarray(pos, pos + take), this.pos);
-      this.pos += take;
-      pos += take;
-      if (this.pos === blockLen) {
-        this.process(view, 0);
-        this.pos = 0;
-      }
-    }
-    this.length += data.length;
-    this.roundClean();
-    return this;
-  }
-  digestInto(out) {
-    aexists(this);
-    aoutput(out, this);
-    this.finished = true;
-    const { buffer, view, blockLen, isLE } = this;
-    let { pos } = this;
-    buffer[pos++] = 128;
-    clean(this.buffer.subarray(pos));
-    if (this.padOffset > blockLen - pos) {
-      this.process(view, 0);
-      pos = 0;
-    }
-    for (let i = pos;i < blockLen; i++)
-      buffer[i] = 0;
-    view.setBigUint64(blockLen - 8, BigInt(this.length * 8), isLE);
-    this.process(view, 0);
-    const oview = createView(out);
-    const len = this.outputLen;
-    if (len % 4)
-      throw new Error("_sha2: outputLen must be aligned to 32bit");
-    const outLen = len / 4;
-    const state = this.get();
-    if (outLen > state.length)
-      throw new Error("_sha2: outputLen bigger than state");
-    for (let i = 0;i < outLen; i++)
-      oview.setUint32(4 * i, state[i], isLE);
-  }
-  digest() {
-    const { buffer, outputLen } = this;
-    this.digestInto(buffer);
-    const res = buffer.slice(0, outputLen);
-    this.destroy();
-    return res;
-  }
-  _cloneInto(to) {
-    to ||= new this.constructor;
-    to.set(...this.get());
-    const { blockLen, buffer, length, finished, destroyed, pos } = this;
-    to.destroyed = destroyed;
-    to.finished = finished;
-    to.length = length;
-    to.pos = pos;
-    if (length % blockLen)
-      to.buffer.set(buffer);
-    return to;
-  }
-  clone() {
-    return this._cloneInto();
-  }
-}
-var SHA256_IV = /* @__PURE__ */ Uint32Array.from([
-  1779033703,
-  3144134277,
-  1013904242,
-  2773480762,
-  1359893119,
-  2600822924,
-  528734635,
-  1541459225
-]);
-
-// node_modules/@noble/hashes/sha2.js
-var SHA256_K = /* @__PURE__ */ Uint32Array.from([
-  1116352408,
-  1899447441,
-  3049323471,
-  3921009573,
-  961987163,
-  1508970993,
-  2453635748,
-  2870763221,
-  3624381080,
-  310598401,
-  607225278,
-  1426881987,
-  1925078388,
-  2162078206,
-  2614888103,
-  3248222580,
-  3835390401,
-  4022224774,
-  264347078,
-  604807628,
-  770255983,
-  1249150122,
-  1555081692,
-  1996064986,
-  2554220882,
-  2821834349,
-  2952996808,
-  3210313671,
-  3336571891,
-  3584528711,
-  113926993,
-  338241895,
-  666307205,
-  773529912,
-  1294757372,
-  1396182291,
-  1695183700,
-  1986661051,
-  2177026350,
-  2456956037,
-  2730485921,
-  2820302411,
-  3259730800,
-  3345764771,
-  3516065817,
-  3600352804,
-  4094571909,
-  275423344,
-  430227734,
-  506948616,
-  659060556,
-  883997877,
-  958139571,
-  1322822218,
-  1537002063,
-  1747873779,
-  1955562222,
-  2024104815,
-  2227730452,
-  2361852424,
-  2428436474,
-  2756734187,
-  3204031479,
-  3329325298
-]);
-var SHA256_W = /* @__PURE__ */ new Uint32Array(64);
-
-class SHA2_32B extends HashMD {
-  constructor(outputLen) {
-    super(64, outputLen, 8, false);
-  }
-  get() {
-    const { A, B, C, D, E, F, G, H } = this;
-    return [A, B, C, D, E, F, G, H];
-  }
-  set(A, B, C, D, E, F, G, H) {
-    this.A = A | 0;
-    this.B = B | 0;
-    this.C = C | 0;
-    this.D = D | 0;
-    this.E = E | 0;
-    this.F = F | 0;
-    this.G = G | 0;
-    this.H = H | 0;
-  }
-  process(view, offset) {
-    for (let i = 0;i < 16; i++, offset += 4)
-      SHA256_W[i] = view.getUint32(offset, false);
-    for (let i = 16;i < 64; i++) {
-      const W15 = SHA256_W[i - 15];
-      const W2 = SHA256_W[i - 2];
-      const s0 = rotr(W15, 7) ^ rotr(W15, 18) ^ W15 >>> 3;
-      const s1 = rotr(W2, 17) ^ rotr(W2, 19) ^ W2 >>> 10;
-      SHA256_W[i] = s1 + SHA256_W[i - 7] + s0 + SHA256_W[i - 16] | 0;
-    }
-    let { A, B, C, D, E, F, G, H } = this;
-    for (let i = 0;i < 64; i++) {
-      const sigma1 = rotr(E, 6) ^ rotr(E, 11) ^ rotr(E, 25);
-      const T1 = H + sigma1 + Chi(E, F, G) + SHA256_K[i] + SHA256_W[i] | 0;
-      const sigma0 = rotr(A, 2) ^ rotr(A, 13) ^ rotr(A, 22);
-      const T2 = sigma0 + Maj(A, B, C) | 0;
-      H = G;
-      G = F;
-      F = E;
-      E = D + T1 | 0;
-      D = C;
-      C = B;
-      B = A;
-      A = T1 + T2 | 0;
-    }
-    A = A + this.A | 0;
-    B = B + this.B | 0;
-    C = C + this.C | 0;
-    D = D + this.D | 0;
-    E = E + this.E | 0;
-    F = F + this.F | 0;
-    G = G + this.G | 0;
-    H = H + this.H | 0;
-    this.set(A, B, C, D, E, F, G, H);
-  }
-  roundClean() {
-    clean(SHA256_W);
-  }
-  destroy() {
-    this.set(0, 0, 0, 0, 0, 0, 0, 0);
-    clean(this.buffer);
-  }
-}
-
-class _SHA256 extends SHA2_32B {
-  A = SHA256_IV[0] | 0;
-  B = SHA256_IV[1] | 0;
-  C = SHA256_IV[2] | 0;
-  D = SHA256_IV[3] | 0;
-  E = SHA256_IV[4] | 0;
-  F = SHA256_IV[5] | 0;
-  G = SHA256_IV[6] | 0;
-  H = SHA256_IV[7] | 0;
-  constructor() {
-    super(32);
-  }
-}
-var sha256 = /* @__PURE__ */ createHasher(() => new _SHA256, /* @__PURE__ */ oidNist(1));
-
-// src/platform-crypto.ts
-async function sha2562(bytes) {
-  return Array.from(sha256(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
 // src/worker/write-errors.ts
 var invalidRequest = () => {
   throw new ServiceError({
@@ -13945,6 +14781,18 @@ class TargetLifecycle {
         this.loaded = false;
       throw error;
     }
+  }
+  async persistedWrite(commands, beforeExecute) {
+    try {
+      const record = await this.resolve();
+      if (record.state !== "ready")
+        throw notInitialized(this.binding);
+      if (this.db.unsavedChanges)
+        await this.db.waitForMaintenanceSave();
+    } catch (error) {
+      throw new ServiceError({ ...beforeBusinessSqlError(error).data, transactionStage: "prepare" });
+    }
+    return this.db.transaction(commands, undefined, { persisted: true, beforeExecute });
   }
 }
 
@@ -15310,7 +16158,7 @@ function classifyManagementRepair(changes, counts, facts) {
 }
 
 // src/worker/management-repair.ts
-var quote2 = (name) => `"${name.replaceAll('"', '""')}"`;
+var quote3 = (name) => `"${name.replaceAll('"', '""')}"`;
 var specs = SCHEMA6.map((sql) => ({
   sql,
   name: sql.split(" ")[sql.startsWith("CREATE UNIQUE") ? 3 : 2],
@@ -15361,7 +16209,7 @@ async function readManagementRepairFacts(root) {
         continue;
       try {
         const columns = (await root.query({ sql: "SELECT name FROM pragma_table_xinfo(?) ORDER BY cid", binds: [name] })).rows.map((row) => String(row[0]));
-        const rows = (await root.query({ sql: `SELECT ${columns.map(quote2).join(",")} FROM ${quote2(name)}` })).rows;
+        const rows = (await root.query({ sql: `SELECT ${columns.map(quote3).join(",")} FROM ${quote3(name)}` })).rows;
         rows.sort((a, b) => managementValueKey(a).localeCompare(managementValueKey(b)));
         facts.tables[name] = { columns, rows };
       } catch (error) {
@@ -15395,7 +16243,7 @@ async function readManagementRepairFacts(root) {
 async function digest(value) {
   return sha2562(new TextEncoder().encode(managementValueKey(value)));
 }
-async function inspect(root, options) {
+async function inspect2(root, options) {
   const facts = await readManagementRepairFacts(root);
   let decision = decideManagementRepair(facts);
   for (const record of decision.recordsToCheck) {
@@ -15460,7 +16308,7 @@ async function inspect(root, options) {
   return { facts, decision, plan };
 }
 async function inspectManagementRepair(root, options = {}) {
-  return (await inspect(root, options)).plan;
+  return (await inspect2(root, options)).plan;
 }
 function check(sql, binds = []) {
   return { sql: `INSERT INTO temp.__stsh_repair_guard(value) SELECT CASE WHEN (${sql}) THEN 1 ELSE 0 END`, binds };
@@ -15476,7 +16324,7 @@ function rowChecks(name, columns, rows) {
   }
   return [
     check(`SELECT count(*)=? FROM ${name}`, [rows.length]),
-    ...Array.from(groups.values(), ({ row, count }) => check(`SELECT count(*)=? FROM ${name} WHERE ${columns.map((column) => `typeof(${quote2(column)})=typeof(?) AND quote(${quote2(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
+    ...Array.from(groups.values(), ({ row, count }) => check(`SELECT count(*)=? FROM ${name} WHERE ${columns.map((column) => `typeof(${quote3(column)})=typeof(?) AND quote(${quote3(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
   ];
 }
 function commandsFor(facts, decision) {
@@ -15492,15 +16340,15 @@ function commandsFor(facts, decision) {
     ]));
   for (const name of tableNames)
     if (facts.tables[name])
-      commands.push(...rowChecks(quote2(name), facts.tables[name].columns, facts.tables[name].rows));
+      commands.push(...rowChecks(quote3(name), facts.tables[name].columns, facts.tables[name].rows));
   const replacement = new Set(decision.replaceTables);
   const tempName = (name) => `${name}_repair_copy`;
   const create = (name, temporary) => {
     let sql = specs.find((spec) => spec.name === name).sql;
     if (temporary) {
-      sql = sql.replace(`CREATE TABLE ${name} `, `CREATE TABLE ${quote2(tempName(name))} `);
+      sql = sql.replace(`CREATE TABLE ${name} `, `CREATE TABLE ${quote3(tempName(name))} `);
       if (name === "__stsh_chats" && replacement.has("__stsh_roles"))
-        sql = sql.replace("REFERENCES __stsh_roles(role_id)", `REFERENCES ${quote2(tempName("__stsh_roles"))}(role_id)`);
+        sql = sql.replace("REFERENCES __stsh_roles(role_id)", `REFERENCES ${quote3(tempName("__stsh_roles"))}(role_id)`);
     }
     return { sql };
   };
@@ -15509,25 +16357,25 @@ function commandsFor(facts, decision) {
       commands.push(create(name, true));
       for (const row of decision.rows[name])
         commands.push({
-          sql: `INSERT INTO ${quote2(tempName(name))}(${MANAGEMENT_COLUMNS[name].map(quote2).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
+          sql: `INSERT INTO ${quote3(tempName(name))}(${MANAGEMENT_COLUMNS[name].map(quote3).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
           binds: row
         });
-      commands.push(...rowChecks(quote2(tempName(name)), MANAGEMENT_COLUMNS[name], decision.rows[name]));
+      commands.push(...rowChecks(quote3(tempName(name)), MANAGEMENT_COLUMNS[name], decision.rows[name]));
     }
   const recreate = new Set(decision.recreateObjects);
   for (const object of facts.objects)
     if (object.expectedType === "view" && (replacement.size || recreate.has(object.name)) && object.type === "view")
-      commands.push({ sql: `DROP VIEW ${quote2(object.name)}` });
+      commands.push({ sql: `DROP VIEW ${quote3(object.name)}` });
   const extensions = facts.objects.filter((object) => !object.expectedType && object.sql && ["index", "trigger"].includes(object.type) && replacement.has(object.table));
   for (const name of [...tableNames].reverse())
     if (replacement.has(name) && facts.objects.some((object) => object.name === name && object.type === "table"))
-      commands.push({ sql: `DROP TABLE ${quote2(name)}` });
+      commands.push({ sql: `DROP TABLE ${quote3(name)}` });
   for (const name of tableNames)
     if (replacement.has(name)) {
       commands.push(create(name, false), {
-        sql: `INSERT INTO ${quote2(name)}(${MANAGEMENT_COLUMNS[name].map(quote2).join(",")}) SELECT ${MANAGEMENT_COLUMNS[name].map(quote2).join(",")} FROM ${quote2(tempName(name))}`
+        sql: `INSERT INTO ${quote3(name)}(${MANAGEMENT_COLUMNS[name].map(quote3).join(",")}) SELECT ${MANAGEMENT_COLUMNS[name].map(quote3).join(",")} FROM ${quote3(tempName(name))}`
       });
-      commands.push(...rowChecks(quote2(name), MANAGEMENT_COLUMNS[name], decision.rows[name]));
+      commands.push(...rowChecks(quote3(name), MANAGEMENT_COLUMNS[name], decision.rows[name]));
     }
   for (const name of ["__stsh_roles", "__stsh_chats"])
     if (replacement.has(name) && facts.sequences[name] !== undefined) {
@@ -15541,7 +16389,7 @@ function commandsFor(facts, decision) {
     if (spec.type !== "table" && (recreate.has(spec.name) || replacement.size && spec.type === "view")) {
       const object = facts.objects.find((object) => object.name === spec.name);
       if (spec.type === "index" && object?.type === "index" && !replacement.has(object.table))
-        commands.push({ sql: `DROP INDEX ${quote2(spec.name)}` });
+        commands.push({ sql: `DROP INDEX ${quote3(spec.name)}` });
       commands.push({ sql: spec.sql });
     }
   for (const extension of extensions)
@@ -15557,12 +16405,12 @@ function commandsFor(facts, decision) {
   commands.push(check(`SELECT count(*)=0 FROM pragma_foreign_key_check WHERE "table" IN ('__stsh_roles','__stsh_chats','__stsh_targets','__stsh_meta')`));
   for (const name of [...tableNames].reverse())
     if (replacement.has(name))
-      commands.push({ sql: `DROP TABLE ${quote2(tempName(name))}` });
+      commands.push({ sql: `DROP TABLE ${quote3(tempName(name))}` });
   commands.push({ sql: "DROP TABLE temp.__stsh_repair_guard" });
   return commands;
 }
 async function applyManagementRepair(root, expected, options = {}) {
-  const current = await inspect(root, options);
+  const current = await inspect2(root, options);
   if (current.plan.evidence !== expected?.evidence)
     return { status: "skipped", plan: current.plan };
   if (current.plan.kind === "blocked")
@@ -15593,7 +16441,7 @@ async function applyManagementRepair(root, expected, options = {}) {
         message: "管理库已保存，但保留记录读回不一致。请重新扫描。"
       });
   }
-  return { status: "repaired", plan: (await inspect(root, options)).plan };
+  return { status: "repaired", plan: (await inspect2(root, options)).plan };
 }
 
 // src/database-maintenance-rules.ts
@@ -15846,7 +16694,7 @@ function reconstructGlobalRecords(facts, discovery) {
 }
 
 // src/worker/global-reconstruction.ts
-var quote3 = (v) => `"${v.replaceAll('"', '""')}"`;
+var quote4 = (v) => `"${v.replaceAll('"', '""')}"`;
 function reconstructionRecords(decision) {
   const roles = decision.rows.__stsh_roles;
   return [
@@ -15888,17 +16736,17 @@ function reconstructionCommands(decision, facts) {
   const owned = new Set(SCHEMA6.map((sql) => sql.split(" ")[sql.startsWith("CREATE UNIQUE") ? 3 : 2]));
   for (const object of facts?.objects ?? [])
     if (owned.has(object.name) && object.type && object.type !== "table")
-      commands.push({ sql: `DROP ${object.type.toUpperCase()} ${quote3(object.name)}` });
+      commands.push({ sql: `DROP ${object.type.toUpperCase()} ${quote4(object.name)}` });
   for (const name of ["__stsh_chats", "__stsh_roles", "__stsh_targets", "__stsh_meta"]) {
     const object = facts?.objects.find((o) => o.name === name && o.type);
     if (object)
-      commands.push({ sql: `DROP ${object.type.toUpperCase()} ${quote3(name)}` });
+      commands.push({ sql: `DROP ${object.type.toUpperCase()} ${quote4(name)}` });
   }
   commands.push(...SCHEMA6.map((sql) => ({ sql })));
   for (const [name, rows] of Object.entries(decision.rows))
     for (const row of rows)
       commands.push({
-        sql: `INSERT INTO ${quote3(name)}(${MANAGEMENT_COLUMNS[name].map(quote3).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
+        sql: `INSERT INTO ${quote4(name)}(${MANAGEMENT_COLUMNS[name].map(quote4).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
         binds: row
       });
   for (const object of facts?.objects ?? [])
@@ -15920,7 +16768,7 @@ async function readPreservedGlobal(root) {
     tables.push({
       name,
       columns,
-      rows: (await root.query({ sql: `SELECT ${columns.map(quote3).join(",")} FROM ${quote3(name)}` })).rows
+      rows: (await root.query({ sql: `SELECT ${columns.map(quote4).join(",")} FROM ${quote4(name)}` })).rows
     });
   }
   return { objects, tables };
@@ -15939,8 +16787,8 @@ function contentChecks(table) {
       groups.set(key, { row, count: 1 });
   }
   return [
-    check(`SELECT count(*)=? FROM ${quote3(table.name)}`, [table.rows.length]),
-    ...[...groups.values()].map(({ row, count }) => check(`SELECT count(*)=? FROM ${quote3(table.name)} WHERE ${table.columns.map((column) => `typeof(${quote3(column)})=typeof(?) AND quote(${quote3(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
+    check(`SELECT count(*)=? FROM ${quote4(table.name)}`, [table.rows.length]),
+    ...[...groups.values()].map(({ row, count }) => check(`SELECT count(*)=? FROM ${quote4(table.name)} WHERE ${table.columns.map((column) => `typeof(${quote4(column)})=typeof(?) AND quote(${quote4(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
   ];
 }
 async function applyGlobalReconstruction(root, facts, discovery, reset, create = false) {
@@ -15967,7 +16815,7 @@ async function applyGlobalReconstruction(root, facts, discovery, reset, create =
   await assertSchema6(root);
   for (const [name, rows] of Object.entries(decision.rows)) {
     const actual = (await root.query({
-      sql: `SELECT ${MANAGEMENT_COLUMNS[name].map(quote3).join(",")} FROM ${quote3(name)}`
+      sql: `SELECT ${MANAGEMENT_COLUMNS[name].map(quote4).join(",")} FROM ${quote4(name)}`
     })).rows;
     if (managementValueKey(actual.map(managementValueKey).sort()) !== managementValueKey(rows.map(managementValueKey).sort()))
       throw new ServiceError({
@@ -15993,714 +16841,6 @@ async function applyGlobalReconstruction(root, facts, discovery, reset, create =
         message: "全局库已保存，但业务表或用户结构读回不一致。请重新扫描。"
       });
   }
-}
-
-// src/dvs2/ext/tables/worldbook.ts
-var import_semver2 = __toESM(require_semver2(), 1);
-
-// src/dvs2/compat/lorebook.ts
-function parseLegacyLorebookTags(name) {
-  const has = (tag) => new RegExp(`\\[DVS_${tag}\\]`, "i").test(name);
-  const metadata = [
-    ["DDL", "ddl"],
-    ["INIT", "init"],
-    ["VERSION", "version"]
-  ];
-  const found = metadata.filter(([tag]) => has(tag));
-  if (found.length > 1)
-    throw new Error(`DVS 元数据用途冲突：${name}`);
-  if (found.length)
-    return { metadata: found[0][1], stages: [] };
-  const purposes = ["RULES", "DATA", "VAR_COT", "FILTER_RULES", "PLOT"].filter(has);
-  if (purposes.length > 1)
-    throw new Error(`DVS 旧条目专用用途冲突：${name}`);
-  const purpose = purposes[0];
-  if (purpose === "RULES" || purpose === "DATA" || purpose === "VAR_COT")
-    return { stages: ["ai"], ai: purpose === "RULES" ? "rules" : purpose === "DATA" ? "data" : "cot" };
-  if (purpose === "FILTER_RULES" || purpose === "PLOT")
-    return { stages: has("FILTER_SKIP") ? [] : ["user"], user: purpose === "PLOT" ? "plot" : "filter_rules" };
-  const narrative = has("NAR") || !has("VAR");
-  const ai = has("VAR") || !has("NAR");
-  const stages = [];
-  if (narrative)
-    stages.push("narrative");
-  if (narrative && !has("FILTER_SKIP"))
-    stages.push("user");
-  if (ai)
-    stages.push("ai");
-  return { stages, ...has("FILTER") && !has("FILTER_SKIP") && narrative ? { user: "filterable" } : {} };
-}
-function legacyMetadataSuffix(name) {
-  return /^\[DVS_(?:DDL|INIT|VERSION)\](.*)$/i.exec(name)?.[1];
-}
-
-// src/shared/extension-entry.ts
-var extensionTag = "[DVS:扩展]";
-var tag = /\[DVS:扩展\]/i;
-function extensionEntryName(name) {
-  return name && tag.test(name) ? name.replace(tag, "").trim() : undefined;
-}
-function isExtensionEntry(name) {
-  return !!name && tag.test(name);
-}
-
-// src/dvs2/lorebook-tags.ts
-var promptPurposes = [
-  "剧情规划",
-  "筛选规则",
-  "世界书筛选规则",
-  "变量筛选规则",
-  "变量规则",
-  "变量数据",
-  "变量COT"
-];
-function extensionPurpose(name) {
-  const business = extensionEntryName(name);
-  return business && promptPurposes.find((purpose) => business.startsWith(purpose + "·"));
-}
-function promptTags(name) {
-  const purpose = extensionPurpose(name);
-  return purpose ? parseStages(`[DVS:${purpose}]`) : parseLorebookTags(name);
-}
-function splitStoryTags(name) {
-  let only = false, exclude = false;
-  const ordinary = name.includes("编剧") ? name.replace(/\[DVS:([^\]]*)\]/gi, (block, body) => {
-    const words = body.split(/[,;]/).map((word) => word.trim());
-    if (!words.includes("编剧") && !words.includes("非编剧"))
-      return block;
-    only ||= words.includes("编剧");
-    exclude ||= words.includes("非编剧");
-    const rest = words.filter((word) => word !== "编剧" && word !== "非编剧");
-    return rest.length ? "[DVS:" + rest.join(",") + "]" : "";
-  }) : name;
-  return { ordinary, only, exclude };
-}
-function parseLorebookTags(name) {
-  if (isExtensionEntry(name))
-    return { stages: [] };
-  const { ordinary, only, exclude } = splitStoryTags(name);
-  const tags = parseStages(ordinary);
-  if (only === exclude || tags.metadata)
-    return tags;
-  if (exclude)
-    return { ...tags, storyQuestions: "exclude" };
-  return { stages: [], storyQuestions: "only", ...tags.user === "filterable" && { user: "filterable" } };
-}
-function parseStages(name) {
-  const owned = /^\[DVS:(DDL|初始化):([^:\[\],;]+)\](?!.*\[DVS[:_])/i.exec(name);
-  if (owned)
-    return { stages: [], metadata: owned[1].toUpperCase() === "DDL" ? "ddl" : "init", owner: owned[2] };
-  const blocks = [...name.matchAll(/\[DVS:([^\]]*)\]/gi)];
-  if (!blocks.length)
-    return parseLegacyLorebookTags(name);
-  if (/\[DVS_[^\]]*\]/i.test(name))
-    throw new Error(`DVS 条目不能混用新旧标签：${name}`);
-  const words = new Set(blocks.flatMap((match) => match[1].split(/[,;]/).map((word) => word.trim())));
-  const tags = { stages: [] };
-  const stages = new Set;
-  const assign = (key, value) => {
-    if (tags[key] && tags[key] !== value)
-      throw new Error(`DVS 条目同组用途冲突：${name}`);
-    tags[key] = value;
-  };
-  for (const word of words) {
-    switch (word.toUpperCase()) {
-      case "DDL":
-        assign("metadata", "ddl");
-        break;
-      case "初始化":
-        assign("metadata", "init");
-        break;
-      case "版本":
-        assign("metadata", "version");
-        break;
-      case "正文":
-        stages.add("narrative");
-        break;
-      case "预处理":
-        stages.add("user");
-        break;
-      case "后处理":
-        stages.add("ai");
-        break;
-      case "可筛选":
-        assign("user", "filterable");
-        stages.add("user");
-        break;
-      case "筛选规则":
-        assign("user", "filter_rules");
-        stages.add("user");
-        break;
-      case "世界书筛选规则":
-        assign("user", "lorebook_filter_rules");
-        stages.add("user");
-        break;
-      case "变量筛选规则":
-        assign("user", "table_filter_rules");
-        stages.add("user");
-        break;
-      case "剧情规划":
-        assign("user", "plot");
-        stages.add("user");
-        break;
-      case "变量规则":
-        assign("ai", "rules");
-        stages.add("ai");
-        break;
-      case "变量数据":
-        assign("ai", "data");
-        stages.add("ai");
-        break;
-      case "变量COT":
-        assign("ai", "cot");
-        stages.add("ai");
-        break;
-      default:
-        throw new Error(`DVS 条目标签无法识别：${word || "(空)"}；${name}`);
-    }
-  }
-  tags.stages = tags.metadata ? [] : [...stages];
-  return tags;
-}
-function parseMetadataSuffix(name) {
-  name = splitStoryTags(name).ordinary;
-  return /^\[DVS:(?:(?:DDL|初始化)(?::[^:\[\],;]+)?|版本)\](.*)$/i.exec(name)?.[1] ?? legacyMetadataSuffix(name);
-}
-function isUserRule(tags) {
-  return tags.user === "filter_rules" || tags.user === "lorebook_filter_rules" || tags.user === "table_filter_rules" || tags.user === "plot";
-}
-
-// src/shared/worldbook-compression-format.ts
-function isEagerContent(content) {
-  return typeof content === "string" && /^DVS-BROTLI-(?:U20|BASE64)(?:\r?\n|$)/.test(content);
-}
-function isCompressedContent(content) {
-  return typeof content === "string" && /^DVS-(?:LAZY-)?BROTLI-(?:U20|BASE64)(?:\r?\n|$)/.test(content);
-}
-function decodePayload(content) {
-  return content.replace(/^DVS-LAZY-/, "DVS-").replaceAll("\\x3c%", "<%");
-}
-function isCompressedScript(text) {
-  return typeof text === "string" && text.startsWith("//") && isEagerContent(text.slice(2));
-}
-function uncommentCompressedScript(text) {
-  const newline = text.indexOf(`
-`);
-  if (newline < 0 || !text.startsWith("//", newline + 1))
-    throw new Error("脚本缺少压缩正文。");
-  return text.slice(2, newline + 1) + text.slice(newline + 3).replaceAll("\\x3c", "<");
-}
-
-// src/dvs2/worldbook.ts
-function mayHaveTavernMacros(text) {
-  return /\{\{|\\[{}]|<(?:user|bot|char|charifnotgroup|group)>/i.test(text);
-}
-function worldbookEntryName(name) {
-  return name.replace(/\[DVS(?::|_)[^\]]*\]/gi, "").trim();
-}
-function allowsWorldbookStage(name, stage) {
-  const tags = parseLorebookTags(name);
-  return !tags.metadata && tags.stages.includes(stage === "variable" ? "ai" : "narrative") && (stage !== "variable" || !tags.ai);
-}
-function sortWorldbookEntries(entries) {
-  for (const entry of entries)
-    if (!Number.isFinite(entry.order))
-      throw new Error(`DVS 世界书条目顺序无效：${entry.book} / ${entry.name}`);
-  return [...entries].sort((a, b) => a.order - b.order);
-}
-async function readWorldbooks(reader, avatar, assertCurrent, kind = "ordinary") {
-  assertCurrent();
-  const names = reader.getCharWorldbookNames(avatar);
-  const books = [...new Set([names.primary, ...names.additional].filter((name) => !!name))];
-  const result = [];
-  for (const book of books) {
-    const entries = await reader.getWorldbook(book);
-    assertCurrent();
-    for (const entry of entries) {
-      if (isExtensionEntry(entry.name) !== (kind === "extension"))
-        continue;
-      if (kind === "ordinary" && isCompressedContent(entry.content))
-        throw new Error(`世界书“${book}”条目“${entry.name}”（uid ${entry.uid}）仍是压缩正文，请从已解压的角色卡重新导入世界书。`);
-      result.push({
-        book,
-        uid: entry.uid,
-        name: entry.name,
-        content: entry.content,
-        enabled: entry.enabled,
-        order: entry.position.order
-      });
-    }
-  }
-  return result;
-}
-
-// src/dvs2/ext/tables/worldbook.ts
-function strictVersion(version) {
-  const parsed = import_semver2.parse(version, { loose: false });
-  if (!parsed || `${parsed.version}${parsed.build.length ? `+${parsed.build.join(".")}` : ""}` !== version)
-    throw new Error(`DVS DDL 版本必须是完整 SemVer major.minor.patch：${version}`);
-  return version;
-}
-function migrations(entries, current) {
-  const selected = entries.filter((entry) => parseLorebookTags(entry.name).metadata === "ddl").map((entry) => {
-    const suffix = parseMetadataSuffix(entry.name);
-    if (!suffix?.startsWith("v"))
-      throw new Error(`DDL 条目名称无效：${entry.book} / ${entry.name}`);
-    return { ...entry, version: strictVersion(suffix.slice(1)) };
-  }).sort((a, b) => import_semver2.compare(a.version, b.version));
-  if (!selected.length)
-    throw new Error("角色卡绑定世界书中没有 DVS DDL 版本条目。");
-  for (let i = 1;i < selected.length; i++)
-    if (import_semver2.compare(selected[i - 1].version, selected[i].version) === 0)
-      throw new Error(`DVS DDL 同版本条目有歧义：${selected[i - 1].name} 与 ${selected[i].name}`);
-  if (current !== null) {
-    strictVersion(current);
-    if (import_semver2.compare(selected.at(-1).version, current) < 0)
-      throw new Error(`角色卡 DDL ${selected.at(-1).version} 低于聊天已成功版本 ${current}，不能自动降级。`);
-  }
-  return selected.filter((entry) => current === null || import_semver2.compare(entry.version, current) > 0);
-}
-function initializationEntry(entries, welcomeId) {
-  return sortWorldbookEntries(entries.filter((entry) => {
-    if (parseLorebookTags(entry.name).metadata !== "init")
-      return false;
-    const suffix = parseMetadataSuffix(entry.name);
-    if (suffix === "welcome_*")
-      return true;
-    const numbers = /^welcome_(\d+(?:,\d+)*)$/.exec(suffix ?? "")?.[1];
-    return numbers !== undefined && numbers.split(",").includes(String(welcomeId));
-  }));
-}
-
-// src/dvs2/ids.ts
-function identifierBytes2(value) {
-  if (!ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== "[object Uint8Array]" || value.byteLength !== 16)
-    throw new Error("DVS 标识必须是 16 字节 BLOB。");
-  return new Uint8Array(value);
-}
-function hex2(value) {
-  return [...identifierBytes2(value)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-function formatUuid2(value) {
-  const text = hex2(value);
-  return `${text.slice(0, 8)}-${text.slice(8, 12)}-${text.slice(12, 16)}-${text.slice(16, 20)}-${text.slice(20)}`;
-}
-
-// src/scoped-database-repair-rules.ts
-var scopedValueKey = (value) => JSON.stringify(value, (_key, cell) => cell instanceof Uint8Array ? { bytes: Array.from(cell) } : cell);
-var reason = (code, object) => ({ code, ...object ? { object } : {} });
-var sameRows = (a, b) => scopedValueKey(a.map(scopedValueKey).sort()) === scopedValueKey(b.map(scopedValueKey).sort());
-var project = (table, columns) => columns.every((column) => table.columns.includes(column)) ? table.rows.map((row) => columns.map((column) => row[table.columns.indexOf(column)])) : table.rows.length ? undefined : [];
-var unique = (rows) => [...new Map(rows.map((row) => [scopedValueKey(row), row])).values()];
-function helperMetadataIdentities(table) {
-  const identities = new Map;
-  for (const row of table ? project(table, ["key", "value"]) ?? [] : []) {
-    if (row[0] !== "identity" || typeof row[1] !== "string")
-      continue;
-    try {
-      const value = JSON.parse(row[1]);
-      if (!value || typeof value !== "object" || !isUuid(value.charDbId))
-        continue;
-      let identity;
-      if (value.scope === "char" && value.chatDbId === undefined)
-        identity = { scope: "char", charDbId: value.charDbId };
-      else if (value.scope === "chat" && isUuid(value.chatDbId))
-        identity = { scope: "chat", charDbId: value.charDbId, chatDbId: value.chatDbId };
-      else
-        continue;
-      identities.set(scopedValueKey(identity), identity);
-    } catch {}
-  }
-  return [...identities.values()].sort((a, b) => scopedValueKey(a).localeCompare(scopedValueKey(b)));
-}
-var validIdentifier = (value) => {
-  try {
-    identifierBytes2(value);
-    return true;
-  } catch {
-    return false;
-  }
-};
-function decideHelperMetadata(table, identity) {
-  const expected = JSON.stringify(identity);
-  if (!table)
-    return { kind: "repair", rows: [["identity", expected]], reasons: [reason("restore-identity", "__stsh_meta")] };
-  const rows = project(table, ["key", "value"]);
-  if (!rows)
-    return { kind: "blocked", rows: [], reasons: [reason("metadata-columns-unavailable", table.name)] };
-  const values = new Map, nullKeys = [];
-  for (const row of rows) {
-    if (row[0] !== null && typeof row[0] !== "string" || typeof row[1] !== "string")
-      return { kind: "blocked", rows: [], reasons: [reason("metadata-value-unavailable", table.name)] };
-    if (row[0] === null) {
-      nullKeys.push(row);
-      continue;
-    }
-    const old = values.get(row[0]);
-    if (old && old[1] !== row[1]) {
-      if (row[0] !== "identity")
-        return { kind: "blocked", rows: [], reasons: [reason("metadata-conflict", table.name)] };
-      values.set("identity", ["identity", expected]);
-    } else
-      values.set(row[0], row);
-  }
-  const old = values.get("identity");
-  let parsed;
-  try {
-    const value = old ? JSON.parse(old[1]) : undefined;
-    if (value && typeof value === "object" && !Array.isArray(value))
-      parsed = value;
-  } catch {}
-  const matches = parsed?.scope === identity.scope && parsed.charDbId === identity.charDbId && parsed.chatDbId === identity.chatDbId;
-  if (!matches) {
-    const next = { ...parsed, ...identity };
-    if (identity.scope === "char")
-      delete next.chatDbId;
-    values.set("identity", ["identity", JSON.stringify(next)]);
-  }
-  const retained = [...values.values(), ...nullKeys];
-  const changed = !table.matches || !sameRows(rows, retained);
-  return {
-    kind: changed ? "repair" : "none",
-    rows: retained,
-    reasons: changed ? [reason("restore-identity", table.name)] : []
-  };
-}
-function decideDvsVersion(table) {
-  const rows = table ? project(table, ["singleton", "version"]) : undefined;
-  if (!rows?.length)
-    return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-lost", "_dvs_version")] };
-  const versions = new Set;
-  for (const row of rows) {
-    try {
-      if (typeof row[1] !== "string")
-        throw Error();
-      strictVersion(row[1]);
-      versions.add(row[1]);
-    } catch {
-      return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-lost", "_dvs_version")] };
-    }
-  }
-  if (versions.size !== 1)
-    return { kind: "reset-required", rows: [], reasons: [reason("dvs-version-conflict", "_dvs_version")] };
-  const retained = [[1, [...versions][0]]], changed = !table.matches || !sameRows(rows, retained);
-  return {
-    kind: changed ? "repair" : "none",
-    rows: retained,
-    reasons: changed ? [reason("rebuild-dvs-table", "_dvs_version")] : []
-  };
-}
-function decideDvsCounter(table) {
-  const rows = table ? project(table, ["singleton", "successful_updates"]) : undefined;
-  const valid = rows?.every((row) => row[0] === 1 && typeof row[1] === "number" && Number.isSafeInteger(row[1]) && row[1] >= 0);
-  const distinct = rows ? unique(rows) : [];
-  const retained = valid && distinct.length === 1 ? distinct : [[1, 0]];
-  const changed = !table?.matches || !rows || !sameRows(rows, retained);
-  return {
-    kind: changed ? "repair" : "none",
-    rows: retained,
-    reasons: changed ? [reason(valid && distinct.length === 1 ? "rebuild-dvs-table" : "reset-gc-counter", "_dvs_gc_counter")] : []
-  };
-}
-function normalizeDvsIndex(rows, entities, useVersion = true) {
-  const rids = new Set(entities.rids.filter(validIdentifier).map(scopedValueKey));
-  const retained = unique(rows.filter((row) => (useVersion ? validIdentifier(row[0]) : row[0] === 0 || row[0] === 128) && validIdentifier(row[1]) && (entities.state !== "known" || rids.has(scopedValueKey(row[1])))));
-  return { rows: retained, removed: rows.length - retained.length };
-}
-function decideDvsTables(facts) {
-  const result = { kind: "none", repairs: [], reasons: [] };
-  const dvs = facts.objects.filter((object) => object.name.startsWith("_dvs_"));
-  if (!dvs.length)
-    return result;
-  if (dvs.some((object) => object.type === "table" && !["_dvs_version", "_dvs_gc_counter", "_dvs_ext_version", "_dvs_pending_init"].includes(object.name) && !object.name.startsWith("_dvs_index_")))
-    return { kind: "blocked", repairs: [], reasons: [reason("unknown-dvs-structure")] };
-  for (const name of facts.expectedIndexes)
-    if (!facts.tables.some((table) => table.name === name))
-      return { kind: "reset-required", repairs: [], reasons: [reason("dvs-index-history-lost", name)] };
-  for (const [name, columns, decide] of [
-    ["_dvs_version", ["singleton", "version"], decideDvsVersion],
-    ["_dvs_gc_counter", ["singleton", "successful_updates"], decideDvsCounter]
-  ]) {
-    const decision = decide(facts.tables.find((table) => table.name === name));
-    result.reasons.push(...decision.reasons);
-    if (decision.kind === "reset-required" || decision.kind === "blocked")
-      return { kind: decision.kind, repairs: [], reasons: result.reasons };
-    if (decision.kind === "repair")
-      result.repairs.push({ name, columns, rows: decision.rows });
-  }
-  const ext = facts.tables.find((table) => table.name === "_dvs_ext_version");
-  if (ext && !ext.matches) {
-    const rows = project(ext, ["key", "version"]);
-    if (!rows || rows.some(([key, version]) => typeof key !== "string" || !key || typeof version !== "string") || new Set(rows.map((row) => row[0])).size !== rows.length)
-      return { kind: "blocked", repairs: [], reasons: [reason("dvs-version-conflict", ext.name)] };
-    result.repairs.push({ name: ext.name, columns: ["key", "version"], rows });
-    result.reasons.push(reason("rebuild-dvs-table", ext.name));
-  }
-  for (const table of facts.tables.filter((table) => table.name.startsWith("_dvs_index_"))) {
-    const rows = project(table, ["fid", "rid"]);
-    if (!rows)
-      return {
-        kind: "reset-required",
-        repairs: [],
-        reasons: [...result.reasons, reason("dvs-index-history-lost", table.name)]
-      };
-    const business = facts.tables.find((candidate) => candidate.name === table.name.slice("_dvs_index_".length));
-    const ridColumn = business?.columns.indexOf("rid") ?? -1;
-    const normalized = normalizeDvsIndex(rows, {
-      state: business && ridColumn >= 0 ? "known" : "unknown",
-      rids: business && ridColumn >= 0 ? business.rows.map((row) => row[ridColumn]) : []
-    }, table.useVersion);
-    if (!table.matches || !sameRows(rows, normalized.rows)) {
-      result.repairs.push({ name: table.name, columns: ["fid", "rid"], rows: normalized.rows });
-      result.reasons.push(reason(normalized.removed ? "remove-invalid-dvs-records" : "rebuild-dvs-table", table.name));
-    }
-  }
-  result.kind = result.repairs.length ? "repair" : "none";
-  return result;
-}
-function decideScopedRepair(facts, identity, options = {}) {
-  if (facts.readFailure)
-    return {
-      kind: facts.readFailure === "database" ? "reset-required" : "blocked",
-      repairs: [],
-      reasons: [reason(facts.readFailure === "database" ? "sqlite-unreadable" : "file-unreadable")]
-    };
-  const wrongObject = facts.objects.find((object) => (object.name === "__stsh_meta" || object.name === "_dvs_version" || object.name === "_dvs_ext_version" || object.name === "_dvs_gc_counter" || object.name.startsWith("_dvs_index_")) && object.type !== "table" && object.sql !== null);
-  if (wrongObject)
-    return { kind: "blocked", repairs: [], reasons: [reason("object-kind", wrongObject.name)] };
-  const meta = facts.tables.find((table) => table.name === "__stsh_meta");
-  const metadata = !meta && options.requireIdentity === false ? { kind: "none", rows: [], reasons: [] } : decideHelperMetadata(meta, identity);
-  if (metadata.kind === "blocked")
-    return { kind: "blocked", repairs: [], reasons: metadata.reasons };
-  const dvs = decideDvsTables(facts);
-  if (dvs.kind === "blocked" || dvs.kind === "reset-required")
-    return dvs;
-  const repairs = [
-    ...metadata.kind === "repair" ? [{ name: "__stsh_meta", columns: ["key", "value"], rows: metadata.rows }] : [],
-    ...dvs.repairs
-  ];
-  for (const repair of repairs) {
-    const table = facts.tables.find((table) => table.name === repair.name);
-    if (table?.columns.some((column) => !repair.columns.includes(column)))
-      return { kind: "blocked", repairs: [], reasons: [reason("extra-columns", repair.name)] };
-    const dependency = facts.externalForeignKeys.find((ref) => ref.parent === repair.name);
-    if (dependency)
-      return { kind: "blocked", repairs: [], reasons: [reason("external-foreign-key", dependency.table)] };
-  }
-  return { kind: repairs.length ? "repair" : "none", repairs, reasons: [...metadata.reasons, ...dvs.reasons] };
-}
-
-// src/worker/scoped-database-repair.ts
-var quote4 = (value) => `"${value.replaceAll('"', '""')}"`;
-function definition(name, useVersion = true) {
-  if (name === "__stsh_meta")
-    return { sql: SCOPED_META_TABLE_SQL, columns: ["key", "value"] };
-  if (name === "_dvs_ext_version")
-    return { sql: DVS_EXT_VERSION_TABLE_SQL, columns: ["key", "version"] };
-  if (name === "_dvs_version")
-    return { sql: DVS_VERSION_TABLE_SQL, columns: ["singleton", "version"] };
-  if (name === "_dvs_gc_counter")
-    return { sql: DVS_GC_COUNTER_TABLE_SQL, columns: ["singleton", "successful_updates"] };
-  if (name.startsWith("_dvs_index_"))
-    return { sql: createIndexSql(name.slice("_dvs_index_".length), useVersion), columns: ["fid", "rid"] };
-}
-function validateIdentity(identity, options) {
-  if (!identity || !["char", "chat"].includes(identity.scope) || !isUuid(identity.charDbId) || (identity.scope === "chat" ? !isUuid(identity.chatDbId) : identity.chatDbId !== undefined) || options.expectedIndexes?.some((name) => typeof name !== "string" || !name.startsWith("_dvs_index_") || name.length < 12 || name.includes("\x00")))
-    throw new ServiceError({
-      code: "INVALID_REQUEST",
-      message: "单库修复需要固定角色／聊天身份和有效的已有索引声明。"
-    });
-}
-async function readScopedRepairFacts(db, options = {}) {
-  const facts = {
-    tables: [],
-    objects: [],
-    expectedIndexes: [...new Set(options.expectedIndexes ?? [])].sort(),
-    externalForeignKeys: [],
-    diagnostics: []
-  };
-  try {
-    if (db.availability !== "ready")
-      throw new ServiceError({ code: "LOAD_FAILED", message: "数据库尚未正常打开。" });
-    await db.assertFileExisting();
-    facts.objects = (await db.query({ sql: "SELECT name,type,tbl_name,sql FROM sqlite_master ORDER BY type,name" })).rows.map((row) => ({
-      name: String(row[0]),
-      type: String(row[1]),
-      table: String(row[2]),
-      sql: row[3] === null ? null : String(row[3])
-    }));
-    for (const object of facts.objects.filter((object) => object.type === "table" && !object.name.startsWith("sqlite_"))) {
-      try {
-        const fields = (await db.query({ sql: "SELECT name,type FROM pragma_table_xinfo(?) ORDER BY cid", binds: [object.name] })).rows;
-        const columns = fields.map((row) => String(row[0]));
-        const useVersion = object.name.startsWith("_dvs_index_") ? String(fields.find((row) => row[0] === "fid")?.[1]).toUpperCase() !== "INTEGER" : undefined;
-        const rows = (await db.query({ sql: `SELECT ${columns.map(quote4).join(",")} FROM ${quote4(object.name)}` })).rows;
-        rows.sort((a, b) => scopedValueKey(a).localeCompare(scopedValueKey(b)));
-        const expected = definition(object.name, useVersion);
-        facts.tables.push({
-          ...object,
-          columns,
-          rows,
-          ...useVersion !== undefined ? { useVersion } : {},
-          ...expected ? {
-            expectedColumns: expected.columns,
-            matches: object.sql !== null && sameDefinition(object.sql, expected.sql)
-          } : {}
-        });
-        const refs = (await db.query({ sql: 'SELECT "table" FROM pragma_foreign_key_list(?)', binds: [object.name] })).rows;
-        for (const row of refs)
-          if (definition(String(row[0])))
-            facts.externalForeignKeys.push({ table: object.name, parent: String(row[0]) });
-      } catch (error) {
-        facts.readFailure = "read";
-        facts.diagnostics.push({ object: object.name, error: errorData(error) });
-      }
-    }
-  } catch (error) {
-    facts.readFailure = db.loadFailureStage === "database" ? "database" : "read";
-    facts.diagnostics.push({ object: "database", error: errorData(error) });
-  }
-  return facts;
-}
-async function evidence(facts, identity, options) {
-  return sha2562(new TextEncoder().encode(scopedValueKey({ facts, identity, requireIdentity: options.requireIdentity !== false })));
-}
-async function inspect2(db, identity, options) {
-  validateIdentity(identity, options);
-  const facts = await readScopedRepairFacts(db, options), decision = decideScopedRepair(facts, identity, options);
-  const plan = {
-    kind: decision.kind,
-    evidence: await evidence(facts, identity, options),
-    objects: [
-      ...new Set([
-        ...decision.repairs.map((repair) => repair.name),
-        ...decision.reasons.flatMap((reason) => reason.object ? [reason.object] : [])
-      ])
-    ],
-    reasons: decision.reasons,
-    identities: helperMetadataIdentities(facts.tables.find((table) => table.name === "__stsh_meta")),
-    ...facts.diagnostics.length ? { diagnostics: facts.diagnostics } : {}
-  };
-  return { facts, decision, plan };
-}
-async function inspectScopedRepair(db, identity, options = {}) {
-  return (await inspect2(db, identity, options)).plan;
-}
-function guard2(sql, binds = []) {
-  return {
-    sql: `INSERT INTO temp.__stsh_scoped_repair_guard(value) SELECT CASE WHEN (${sql}) THEN 1 ELSE 0 END`,
-    binds
-  };
-}
-function guardRows(name, columns, rows) {
-  const groups = new Map;
-  for (const row of rows) {
-    const key = scopedValueKey(row), old = groups.get(key);
-    if (old)
-      old.count++;
-    else
-      groups.set(key, { row, count: 1 });
-  }
-  return [
-    guard2(`SELECT count(*)=? FROM ${quote4(name)}`, [rows.length]),
-    ...[...groups.values()].map(({ row, count }) => guard2(`SELECT count(*)=? FROM ${quote4(name)} WHERE ${columns.map((column) => `typeof(${quote4(column)})=typeof(?) AND quote(${quote4(column)})=quote(?) COLLATE BINARY`).join(" AND ")}`, [count, ...row.flatMap((value) => [value, value])]))
-  ];
-}
-function createTable(name, asName, useVersion = true) {
-  const original = definition(name, useVersion).sql.replace("IF NOT EXISTS ", "");
-  const sql = original.replace(`CREATE TABLE ${name === "__stsh_meta" ? name : quote4(name)} `, () => `CREATE TABLE ${quote4(asName)} `);
-  return { sql };
-}
-function compileRepairs(facts, repairs) {
-  const commands = [
-    { sql: "CREATE TEMP TABLE __stsh_scoped_repair_guard(value INTEGER NOT NULL CHECK(value=1))" }
-  ];
-  commands.push(guard2("SELECT count(*)=? FROM sqlite_master", [facts.objects.length]));
-  for (const object of facts.objects)
-    commands.push(guard2("SELECT count(*)=1 FROM sqlite_master WHERE name=? AND type=? AND tbl_name=? AND sql IS ?", [
-      object.name,
-      object.type,
-      object.table,
-      object.sql
-    ]));
-  for (const table of facts.tables)
-    commands.push(...guardRows(table.name, table.columns, table.rows));
-  const copies = repairs.map((repair, index) => ({ ...repair, copy: `__stsh_scoped_copy_${index}` }));
-  for (const repair of copies) {
-    commands.push(createTable(repair.name, repair.copy, facts.tables.find((table) => table.name === repair.name)?.useVersion));
-    for (const row of repair.rows)
-      commands.push({
-        sql: `INSERT INTO ${quote4(repair.copy)}(${repair.columns.map(quote4).join(",")}) VALUES(${row.map(() => "?").join(",")})`,
-        binds: row
-      });
-    commands.push(...guardRows(repair.copy, repair.columns, repair.rows));
-  }
-  for (const repair of copies) {
-    if (facts.tables.some((table) => table.name === repair.name))
-      commands.push({ sql: `DROP TABLE ${quote4(repair.name)}` });
-    commands.push(createTable(repair.name, repair.name, facts.tables.find((table) => table.name === repair.name)?.useVersion), {
-      sql: `INSERT INTO ${quote4(repair.name)}(${repair.columns.map(quote4).join(",")}) SELECT ${repair.columns.map(quote4).join(",")} FROM ${quote4(repair.copy)}`
-    });
-    const extensions = facts.objects.filter((object) => object.table === repair.name && object.sql && ["index", "trigger"].includes(object.type));
-    for (const object of extensions)
-      commands.push({ sql: object.sql });
-    commands.push(...guardRows(repair.name, repair.columns, repair.rows));
-  }
-  for (const table of facts.tables.filter((table) => !repairs.some((repair) => repair.name === table.name)))
-    commands.push(...guardRows(table.name, table.columns, table.rows));
-  for (const repair of copies)
-    commands.push({ sql: `DROP TABLE ${quote4(repair.copy)}` });
-  commands.push({ sql: "DROP TABLE temp.__stsh_scoped_repair_guard" });
-  return commands;
-}
-function verifyRetainedTables(before, after, repairs) {
-  const expectedTables = [
-    ...before.tables.filter((table) => !repairs.some((repair) => repair.name === table.name)),
-    ...repairs
-  ];
-  for (const table of expectedTables) {
-    const { rows: expectedRows, columns: expectedColumns } = table;
-    const actual = after.tables.find((actual) => actual.name === table.name);
-    if (!actual || scopedValueKey(actual.columns) !== scopedValueKey(expectedColumns) || scopedValueKey(actual.rows.map(scopedValueKey).sort()) !== scopedValueKey(expectedRows.map(scopedValueKey).sort()))
-      throw new ServiceError({
-        code: "RESULT_UNCONFIRMED",
-        resultState: "unconfirmed",
-        message: "数据库已保存，但保留内容读回不一致。请重新扫描。"
-      });
-  }
-  for (const object of before.objects.filter((object) => object.sql !== null && !repairs.some((repair) => repair.name === object.name))) {
-    const actual = after.objects.find((actual) => actual.name === object.name && actual.type === object.type);
-    if (!actual || actual.sql !== object.sql)
-      throw new ServiceError({
-        code: "RESULT_UNCONFIRMED",
-        resultState: "unconfirmed",
-        message: "数据库已保存，但用户索引、触发器或视图未能读回确认。请重新扫描。"
-      });
-  }
-}
-async function applyScopedRepair(db, request, options = {}) {
-  const current = await inspect2(db, request.identity, options);
-  if (current.plan.evidence !== request.expected?.evidence)
-    return { status: "skipped", plan: current.plan };
-  if (current.plan.kind === "none")
-    return { status: "unchanged", plan: current.plan };
-  if (current.plan.kind !== "repair")
-    return { status: current.plan.kind, plan: current.plan };
-  await db.transaction(compileRepairs(current.facts, current.decision.repairs), undefined, { management: true });
-  await db.refresh();
-  const saved = await inspect2(db, request.identity, options);
-  if (saved.plan.kind !== "none") {
-    const original = saved.plan.diagnostics?.[0]?.error;
-    throw new ServiceError({
-      ...original,
-      code: "RESULT_UNCONFIRMED",
-      resultState: "unconfirmed",
-      message: "数据库已保存，但修复读回未通过。请重新扫描。",
-      ...original ? { causeError: original.causeError ?? { name: "ReadbackError", message: original.message } } : {}
-    });
-  }
-  verifyRetainedTables(current.facts, saved.facts, current.decision.repairs);
-  return { status: "repaired", plan: saved.plan };
 }
 
 // src/worker/database-maintenance.ts
@@ -17156,12 +17296,11 @@ var orphanOperationCommand = () => ({
   sql: "UPDATE _dvs_gc_counter SET successful_updates = successful_updates + 1 WHERE singleton = 1",
   expectChanges: 1
 });
-function compileOrphanPruneCommands(tables, references) {
+function compileOrphanPruneCommands(tables, references, hasVersions) {
   const prefix = `_dvs_gc_${uuidV7("string").replaceAll("-", "")}`;
   const keep = quoteIdentifier(`${prefix}_keep`), invalid = quoteIdentifier(`${prefix}_invalid`);
   const commands = [
-    { kind: "write", sql: `CREATE TEMP TABLE ${keep} (fid BLOB PRIMARY KEY) WITHOUT ROWID` },
-    { kind: "write", sql: `CREATE TEMP TABLE ${invalid} (fid BLOB PRIMARY KEY) WITHOUT ROWID` }
+    { kind: "write", sql: `CREATE TEMP TABLE ${keep} (fid BLOB PRIMARY KEY) WITHOUT ROWID` }
   ];
   const ids = new Map(references.map((fid) => {
     const bytes = identifierBytes(fid);
@@ -17169,21 +17308,37 @@ function compileOrphanPruneCommands(tables, references) {
   }));
   for (const fid of ids.values())
     commands.push({ kind: "write", sql: `INSERT INTO ${keep} (fid) VALUES (?)`, binds: [fid] });
-  for (const schema of tables) {
-    const index = quoteIdentifier(schema.indexName);
+  if (hasVersions) {
     commands.push({
       kind: "write",
-      sql: `INSERT OR IGNORE INTO ${invalid} (fid) SELECT DISTINCT fid FROM ${index} WHERE EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = 'fid' AND upper(type) = 'BLOB')`,
-      binds: [schema.indexName]
+      sql: `DELETE FROM _dvs_versions WHERE fid NOT IN (SELECT fid FROM ${keep})`
     });
+    for (const schema of tables.filter((table) => table.range)) {
+      const index = quoteIdentifier(schema.indexName);
+      commands.push({
+        kind: "write",
+        sql: `DELETE FROM ${index} AS r WHERE NOT EXISTS (SELECT 1 FROM _dvs_versions AS v WHERE v.id >= r.start AND v.id < r.end)`
+      });
+    }
+  } else {
+    commands.push({ kind: "write", sql: `CREATE TEMP TABLE ${invalid} (fid BLOB PRIMARY KEY) WITHOUT ROWID` });
+    for (const schema of tables) {
+      const index = quoteIdentifier(schema.indexName);
+      commands.push({
+        kind: "write",
+        sql: `INSERT OR IGNORE INTO ${invalid} (fid) SELECT DISTINCT fid FROM ${index} WHERE EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = 'fid' AND upper(type) = 'BLOB')`,
+        binds: [schema.indexName]
+      });
+    }
+    commands.push({ kind: "write", sql: `DELETE FROM ${invalid} WHERE fid IN (SELECT fid FROM ${keep})` });
+    for (const schema of tables)
+      commands.push({
+        kind: "write",
+        sql: `DELETE FROM ${quoteIdentifier(schema.indexName)} WHERE fid IN (SELECT fid FROM ${invalid}) AND EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = 'fid' AND upper(type) = 'BLOB')`,
+        binds: [schema.indexName]
+      });
+    commands.push({ kind: "write", sql: `DROP TABLE ${invalid}` });
   }
-  commands.push({ kind: "write", sql: `DELETE FROM ${invalid} WHERE fid IN (SELECT fid FROM ${keep})` });
-  for (const schema of tables)
-    commands.push({
-      kind: "write",
-      sql: `DELETE FROM ${quoteIdentifier(schema.indexName)} WHERE fid IN (SELECT fid FROM ${invalid}) AND EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = 'fid' AND upper(type) = 'BLOB')`,
-      binds: [schema.indexName]
-    });
   for (const schema of tables) {
     const table = quoteIdentifier(schema.name), index = quoteIdentifier(schema.indexName);
     commands.push({
@@ -17191,20 +17346,22 @@ function compileOrphanPruneCommands(tables, references) {
       sql: `DELETE FROM ${table} WHERE rid IN (SELECT rid FROM ${table} EXCEPT SELECT rid FROM ${index})`
     });
   }
-  commands.push({ kind: "write", sql: `DROP TABLE ${invalid}` }, { kind: "write", sql: `DROP TABLE ${keep}` });
+  commands.push({ kind: "write", sql: `DROP TABLE ${keep}` });
   return commands;
 }
 function prepareChatCopy(copy, references) {
   if (references === undefined)
     return [];
-  const rows = copy.exec("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB '_dvs_index_*'")[0]?.values;
-  if (!rows?.length)
+  const hasVersions = copy.exec("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='_dvs_versions'").length > 0;
+  const rows = copy.exec("SELECT name FROM sqlite_schema WHERE type='table' AND (name GLOB '_dvs_index_*' OR name GLOB '_dvs_range_*')")[0]?.values ?? [];
+  if (!rows.length && !hasVersions)
     return [];
   const tables = rows.map(([name]) => {
     const indexName = String(name);
-    return { indexName, name: indexName.slice("_dvs_index_".length) };
+    const range = indexName.startsWith("_dvs_range_");
+    return { indexName, name: indexName.slice(range ? "_dvs_range_".length : "_dvs_index_".length), range };
   });
-  const commands = compileOrphanPruneCommands(tables, references);
+  const commands = compileOrphanPruneCommands(tables, references, hasVersions);
   if (copy.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='_dvs_gc_counter'").length)
     commands.push({ kind: "write", sql: "UPDATE _dvs_gc_counter SET successful_updates = 0 WHERE singleton = 1" });
   return commands;
@@ -17223,14 +17380,19 @@ async function confirmed(helper, commands) {
     });
 }
 async function cleanupOrphans(helper, schemas, references) {
-  const count = await helper.query("SELECT successful_updates FROM _dvs_gc_counter WHERE singleton = 1");
+  const count = await helper.query("SELECT successful_updates, EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='_dvs_versions') FROM _dvs_gc_counter WHERE singleton = 1");
   if (count.rows.length !== 1)
     throw new Error("DVS 清理计数记录缺失。");
   if (count.rows[0][0] < 10)
     return;
+  const hasVersions = count.rows[0][1] === 1;
+  const tables = Object.values(schemas).map((schema) => {
+    const range = hasVersions && schema.useVersion !== false;
+    return { name: schema.name, indexName: range ? rangeTableName(schema.name) : schema.indexName, range };
+  });
   const fids = typeof references === "function" ? references() : references;
   await confirmed(helper, [
-    ...compileOrphanPruneCommands(Object.values(schemas), fids),
+    ...compileOrphanPruneCommands(tables, fids, hasVersions),
     { kind: "write", sql: "UPDATE _dvs_gc_counter SET successful_updates = 0 WHERE singleton = 1", expectChanges: 1 }
   ]);
 }
@@ -18376,6 +18538,16 @@ class StorageCoordinator {
       return db.transaction(snapshot, onCommitted);
     }, true);
   }
+  executePersistedWrite(binding, commands) {
+    return this.schedule(binding, async (_db, lifecycle) => {
+      if (binding?.scope !== "chat" || !lifecycle)
+        throw beforeBusinessSqlError(new ServiceError({
+          code: "INVALID_REQUEST",
+          message: "等待文件保存的检查事务需要固定聊天库。"
+        }));
+      return lifecycle.persistedWrite(commands, () => this.assertScoped(binding));
+    }, true);
+  }
   executeBatch(binding, task) {
     return this.schedule(binding, async (db, lifecycle) => {
       if (!lifecycle) {
@@ -18890,6 +19062,8 @@ function sqlCommand(input, mode) {
 }
 function writeCommands(operation) {
   if (operation.type === "checked-transaction") {
+    if (operation.persisted !== undefined && operation.persisted !== true)
+      return invalidRequest();
     validateCheckedCommands(operation.commands);
     return operation.commands.map((input) => ({
       kind: input.kind,
@@ -19554,7 +19728,7 @@ function createWorkerRuntime(options) {
         for (const operation of request.operations) {
           let handedOff = false;
           try {
-            if (!operation || typeof operation.callId !== "string" || !operation.binding || key(operation.binding) !== key(request.binding))
+            if (!operation || operation.type === "checked-transaction" && operation.persisted === true || typeof operation.callId !== "string" || !operation.binding || key(operation.binding) !== key(request.binding))
               invalidRequest();
             entities.assertCached(operation.binding);
             handedOff = true;
@@ -19570,6 +19744,15 @@ function createWorkerRuntime(options) {
         }
         return results;
       });
+    }
+    if (request.type === "checked-transaction" && request.persisted === true) {
+      let commands;
+      try {
+        commands = writeCommands(request);
+      } catch (error) {
+        throw beforeBusinessSqlError(error);
+      }
+      return storage.executePersistedWrite(request.binding, commands);
     }
     if (isWriteAction(request))
       return executeWrite(request, request.binding);
@@ -28846,13 +29029,13 @@ function validatePatch(value) {
 
 // src/dvs2/compat/u19.ts
 var alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%()*+,-./:=?@^_~";
-var base = alphabet.length;
-var highDigit = base * base;
+var base2 = alphabet.length;
+var highDigit = base2 * base2;
 var groupBits = 19;
 var groupLimit = 1 << groupBits;
 var invalid5 = () => new Error("DVS 记录的 U19 编码损坏。");
 function encodeGroup(value) {
-  return alphabet[Math.floor(value / highDigit)] + alphabet[Math.floor(value / base) % base] + alphabet[value % base];
+  return alphabet[Math.floor(value / highDigit)] + alphabet[Math.floor(value / base2) % base2] + alphabet[value % base2];
 }
 function encodeU19(bytes) {
   let buffered = 0;
@@ -28886,7 +29069,7 @@ function decodeU19(body) {
     const a = alphabet.indexOf(text[i]);
     const b = alphabet.indexOf(text[i + 1]);
     const c = alphabet.indexOf(text[i + 2]);
-    const value = a * highDigit + b * base + c;
+    const value = a * highDigit + b * base2 + c;
     const pad = i + 3 === text.length ? padding : 0;
     if (a < 0 || b < 0 || c < 0 || value >= groupLimit || (value & (1 << pad) - 1) !== 0)
       throw invalid5();
@@ -31441,12 +31624,14 @@ class EntityDeleteCoordinator {
 }
 
 // src/dvs2/message-references.ts
-function readMessageReferences(chat) {
+function readMessageReferences(chat, selection) {
   const references = [];
   for (const message of chat) {
     if (message.is_user)
       continue;
     for (let i = 0;i < (message.swipes?.length ?? 1); i++) {
+      if (selection && i === (message.swipe_id ?? 0) !== (selection === "selected"))
+        continue;
       const fid = message.variables?.[i]?.dvs?.fid;
       if (typeof fid === "string")
         references.push(fid);
@@ -64598,7 +64783,7 @@ class StyleSet {
 }
 
 // node_modules/w3c-keyname/index.js
-var base2 = {
+var base3 = {
   8: "Backspace",
   9: "Tab",
   10: "Enter",
@@ -64681,19 +64866,19 @@ var shift = {
 var mac = typeof navigator != "undefined" && /Mac/.test(navigator.platform);
 var ie = typeof navigator != "undefined" && /MSIE \d|Trident\/(?:[7-9]|\d{2,})\..*rv:(\d+)/.exec(navigator.userAgent);
 for (i = 0;i < 10; i++)
-  base2[48 + i] = base2[96 + i] = String(i);
+  base3[48 + i] = base3[96 + i] = String(i);
 var i;
 for (i = 1;i <= 24; i++)
-  base2[i + 111] = "F" + i;
+  base3[i + 111] = "F" + i;
 var i;
 for (i = 65;i <= 90; i++) {
-  base2[i] = String.fromCharCode(i + 32);
+  base3[i] = String.fromCharCode(i + 32);
   shift[i] = String.fromCharCode(i);
 }
 var i;
-for (code in base2)
+for (code in base3)
   if (!shift.hasOwnProperty(code))
-    shift[code] = base2[code];
+    shift[code] = base3[code];
 var code;
 
 // node_modules/@codemirror/view/dist/index.js
@@ -64952,7 +65137,7 @@ function getInclusive(spec, block = false) {
 function widgetsEq(a, b) {
   return a == b || !!(a && b && a.compare(b));
 }
-function addRange(from, to, ranges, margin = 0) {
+function addRange2(from, to, ranges, margin = 0) {
   let last = ranges.length - 1;
   if (last >= 0 && ranges[last] + margin >= from)
     ranges[last] = Math.max(ranges[last], to);
@@ -67816,13 +68001,13 @@ var DecorationComparator$1 = class DecorationComparator {
     this.changes = [];
   }
   compareRange(from, to) {
-    addRange(from, to, this.changes);
+    addRange2(from, to, this.changes);
   }
   comparePoint(from, to) {
-    addRange(from, to, this.changes);
+    addRange2(from, to, this.changes);
   }
   boundChange(pos) {
-    addRange(pos, pos, this.changes);
+    addRange2(pos, pos, this.changes);
   }
 };
 function findChangedDeco(a, b, diff) {
@@ -67836,11 +68021,11 @@ class WrapperComparator {
     this.changes = [];
   }
   compareRange(from, to) {
-    addRange(from, to, this.changes);
+    addRange2(from, to, this.changes);
   }
   comparePoint() {}
   boundChange(pos) {
-    addRange(pos, pos, this.changes);
+    addRange2(pos, pos, this.changes);
   }
 }
 function findChangedWrappers(a, b, diff) {
@@ -70161,7 +70346,7 @@ class DecorationComparator {
   compareRange() {}
   comparePoint(from, to, a, b) {
     if (from < to || a && a.heightRelevant || b && b.heightRelevant)
-      addRange(from, to, this.changes, 5);
+      addRange2(from, to, this.changes, 5);
   }
 }
 function visiblePixelRange(dom, paddingTop) {
@@ -75519,15 +75704,14 @@ class DialogueResponseError extends DialogueRequestError {
     this.correction = correction;
   }
 }
-var text4 = { type: "string", minLength: 1 };
-var cot = { type: "string" };
+var text4 = { type: "string" };
 var object4 = (properties, required = []) => ({
   type: "object",
   properties,
   additionalProperties: false,
   ...required.length && { required }
 });
-var textTimeSchema = object4({ date: text4, time: { type: "string" } }, ["date", "time"]);
+var textTimeSchema = object4({ date: text4, time: text4 }, ["date", "time"]);
 function record5(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
@@ -75618,7 +75802,6 @@ function dialogueSpeeches(params, personaName) {
   const player = params.player?.trim() || personaName;
   const schema = {
     type: "array",
-    minItems: 1,
     items: object4({ char: { type: "string", enum: names }, content: text4 }, ["char", "content"])
   };
   function read(value, field) {
@@ -75649,7 +75832,7 @@ async function requestOpening(ctx, params, messages, withPreface, configId) {
   const keys = Object.keys(props);
   const required = withPreface ? ["preface", "opening"] : ["opening"];
   const schema = object4({
-    cot,
+    cot: text4,
     ...withPreface && { preface: object4({ text: text4 }, ["text"]) },
     opening: object4(props, keys)
   }, required);
@@ -75706,38 +75889,31 @@ function readConclusion(data, calendar) {
   return { summary, conclusion, end };
 }
 function turnSchema(params, task, speeches, calendar) {
-  const props = { cot };
+  const props = { cot: text4 };
   if (task.text)
-    props.input = object4({ effective: { type: "string" } }, ["effective"]);
+    props.input = object4({ effective: text4 }, ["effective"]);
   const nextTopics = params.topics.slice(1);
   const hasNext = !task.retire && nextTopics.length > 0;
   if (!task.retire) {
-    const messages = hasNext ? { $ref: "#/definitions/speeches" } : speeches;
     const actions = hasNext ? ["continue", "next", "finish", "terminate"] : ["continue", "finish", "terminate"];
-    props.dialogue = object4({ action: { type: "string", enum: actions }, messages }, ["action", "messages"]);
+    props.dialogue = object4({ action: { type: "string", enum: actions }, messages: speeches }, ["action", "messages"]);
     if (hasNext) {
       const goal = nextTopics.some((topic) => topic.mode === "dynamic");
       const required = nextTopics.every((topic) => topic.mode === "dynamic") ? ["messages", "topicGoal"] : ["messages"];
-      props.next = object4({ messages, ...goal && { topicGoal: text4 } }, required);
+      props.next = object4({ messages: speeches, ...goal && { topicGoal: text4 } }, required);
     }
   }
   if (!task.retire && !task.fixedQuestions) {
-    props.judgment = { type: "object", additionalProperties: { type: "boolean" } };
+    props.judgment = { type: "object" };
   } else if (task.questions.length) {
     const ids = task.questions.map((q) => q.id);
     props.judgment = object4(Object.fromEntries(ids.map((id) => [id, { type: "boolean" }])), ids);
   }
   const conclusion = { [conclusionTime(calendar)]: calendar ? duration : textTimeSchema, summary: text4, public: text4 };
   props.conclusion = object4(conclusion, Object.keys(conclusion));
-  const required = task.retire ? [...props.judgment ? ["judgment"] : [], "conclusion"] : ["dialogue"];
-  return {
-    ...object4(props, task.text ? [] : required),
-    ...hasNext && {
-      definitions: { speeches },
-      dependencies: { next: { properties: { judgment: false, conclusion: false } } }
-    },
-    ...task.text && { anyOf: [{ required }, { required: ["input"] }] }
-  };
+  if (task.text)
+    return object4(props);
+  return object4(props, props.judgment ? ["judgment", "conclusion"] : ["conclusion"]);
 }
 async function requestTurn(ctx, params, messages, task, configId, apply) {
   const { retire, text: input, vars } = task;
@@ -83592,6 +83768,118 @@ function render21(_ctx, _cache, $props, $setup, $data, $options) {
 __component20.render = render21;
 var StoryRecord_default = __component20;
 
+// src/dvs2/ext/tables/index-migration.ts
+function migrationCommands(names, interval, versions) {
+  const commands = [];
+  function write(statementGroup, sql) {
+    commands.push({ kind: "write", statementGroup, sql });
+  }
+  const mapping = "建立楼层版本映射";
+  write(mapping, DVS_RANGE_CONFIG_SQL);
+  write(mapping, DVS_VERSIONS_SQL);
+  const seen = new Set;
+  let last = -1;
+  for (const list of [versions.selected, versions.others]) {
+    for (const fid of list) {
+      const key = hex(fid);
+      if (seen.has(key))
+        continue;
+      seen.add(key);
+      last = list === versions.selected ? last + 1 : Math.ceil((last + 1) / interval) * interval;
+      commands.push({
+        kind: "write",
+        statementGroup: mapping,
+        sql: "INSERT INTO _dvs_versions(id,fid) VALUES(?,?)",
+        binds: [last, fid]
+      });
+    }
+  }
+  if (names.length) {
+    const old = names.map((name) => "SELECT fid FROM " + quoteIdentifier(indexTableName(name))).join(" UNION ");
+    write(mapping, `INSERT INTO _dvs_versions(id,fid)
+      SELECT (${Math.ceil((last + 1) / interval)} + row_number() OVER (ORDER BY fid) - 1) * ${interval}, fid
+      FROM (${old} EXCEPT SELECT fid FROM _dvs_versions)`);
+  }
+  write(mapping, `INSERT INTO _dvs_config SELECT 1,${interval},coalesce(max(id),-1) FROM _dvs_versions`);
+  for (const name of names) {
+    const index = quoteIdentifier(indexTableName(name)), range = quoteIdentifier(rangeTableName(name));
+    const step = "转换 " + name;
+    write(step, createRangeSql(name));
+    write(step, `INSERT INTO ${range}(start,end,rid)
+      SELECT min(id), CASE WHEN max(id)=lastId THEN ${segmentEnd} ELSE max(id)+1 END, rid
+      FROM (
+        SELECT v.id, i.rid, v.id / ${interval} AS segment,
+          v.id - row_number() OVER (PARTITION BY i.rid, v.id / ${interval} ORDER BY v.id) AS run
+        FROM ${index} AS i JOIN _dvs_versions AS v ON v.fid=i.fid
+      ) CROSS JOIN _dvs_config
+      GROUP BY rid,segment,run`);
+    const old = `SELECT fid,rid FROM ${index}`, next = rangeIndexQuery(name, interval);
+    commands.push({
+      kind: "check",
+      statementGroup: "核对 " + name,
+      sql: `SELECT
+      NOT EXISTS (${old} EXCEPT ${next}) AND NOT EXISTS (${next} EXCEPT ${old})
+      AND NOT EXISTS (SELECT 1 FROM ${range} CROSS JOIN _dvs_config
+        WHERE start<=lastId AND end>lastId AND end<>${segmentEnd})
+      AND NOT EXISTS (SELECT 1 FROM ${range} AS r LEFT JOIN ${quoteIdentifier(name)} AS data ON data.rid=r.rid WHERE data.rid IS NULL)`
+    });
+  }
+  for (const name of names) {
+    write("切换 " + name, "DROP TABLE " + quoteIdentifier(indexTableName(name)));
+    write("切换 " + name, createIndexViewSql(name, interval));
+  }
+  return commands;
+}
+function migrationFailure(error) {
+  const data = errorData(error);
+  const stages = {
+    prepare: "准备数据库",
+    begin: "开始事务",
+    identity: "核对数据库身份",
+    command: "转换楼层索引",
+    commit: "提交事务",
+    export: "导出数据库",
+    write: "写入文件",
+    metadata: "读取文件信息",
+    cleanup: "清理旧副本"
+  };
+  const stage = data.statementGroup ?? (data.transactionStage && stages[data.transactionStage]) ?? "升级楼层索引";
+  const reason = `${stage}失败。${data.message}`;
+  if (data.executionState === "rolled-back")
+    return "本次迁移已回滚。" + reason;
+  if (data.executionState === "not-started")
+    return "本次迁移未开始。" + reason;
+  if (data.databasePersisted || data.businessResult === "saved")
+    return "迁移后的数据库文件已保存。" + reason;
+  if (data.executionState === "committed" && data.businessResult === "not-saved")
+    return "迁移已在内存提交，但未保存到文件。" + reason;
+  return (data.executionState === "committed" ? "迁移已在内存提交，" : "") + "无法确认迁移结果是否已保存。" + reason;
+}
+async function migrateIndexes(options, names, interval) {
+  const { helper, assertCurrent, greeting, lastFid } = options;
+  if (!helper.persistedTransaction)
+    throw new Error("当前数据库服务无法确认迁移文件保存结果，请更新后刷新页面。");
+  const finish = await options.showIndexMigration?.();
+  let executing = false;
+  try {
+    assertCurrent();
+    const versions = options.readVersions?.() ?? { selected: [], others: [] };
+    const target = greeting ? greeting.fid : lastFid;
+    const commands = migrationCommands(names, interval, {
+      selected: target ? [...versions.selected, target] : versions.selected,
+      others: [...versions.others, ...greeting?.otherFids ?? []]
+    });
+    executing = true;
+    await helper.persistedTransaction(commands);
+  } catch (cause) {
+    const message = executing ? migrationFailure(cause) : "迁移未开始。" + detail(cause).message;
+    finish?.(message);
+    throw new Error(message, { cause });
+  }
+  finish?.();
+  assertCurrent();
+}
+
 // src/dvs2/ext/tables/initialization.ts
 var failedAssociations = new Map;
 function replaceLastFid(content, fid) {
@@ -83617,12 +83905,12 @@ function replaceInitUser(content, substitute) {
 }
 function newOpeningRows(tables, initial, fid) {
   const prior = (name) => quoteIdentifier("_dvs_opening_prior_" + name);
-  const unlinked = (name) => `SELECT data.rid FROM ${quoteIdentifier(name)} AS data WHERE NOT EXISTS (SELECT 1 FROM ${quoteIdentifier(indexTableName(name))} AS idx WHERE idx.rid = data.rid)`;
+  const unlinked = (name) => `SELECT data.rid FROM ${quoteIdentifier(name)} AS data WHERE NOT EXISTS (SELECT 1 FROM ${quoteIdentifier(rangeTableName(name))} AS idx WHERE idx.rid = data.rid)`;
   return [
     ...tables.map((name) => `CREATE TEMP TABLE ${prior(name)} AS ${unlinked(name)}`),
     ...initial,
     ...tables.flatMap((name) => [
-      `INSERT INTO ${quoteIdentifier(indexTableName(name))} (fid, rid) SELECT ${blobLiteral(fid)}, rid FROM (${unlinked(name)} EXCEPT SELECT rid FROM ${prior(name)})`,
+      `INSERT INTO ${quoteIdentifier(rangeTableName(name))} (start,end,rid) SELECT id, (id/snapshotInterval+1)*snapshotInterval, rid FROM (${unlinked(name)} EXCEPT SELECT rid FROM ${prior(name)}) CROSS JOIN _dvs_config CROSS JOIN _dvs_versions WHERE fid=${blobLiteral(fid)}`,
       `DROP TABLE temp.${prior(name)}`
     ])
   ];
@@ -83697,16 +83985,54 @@ async function prepareDatabase(options) {
   assertCurrent();
   let facts;
   try {
-    facts = await helper.query("SELECT name FROM sqlite_schema WHERE type = 'table' AND (name IN ('_dvs_version','_dvs_ext_version','_dvs_pending_init') OR name GLOB '_dvs_index_*')");
+    facts = await helper.query(`SELECT s.name, s.type, CASE WHEN s.type='table' AND s.name GLOB '_dvs_index_*'
+        THEN (SELECT upper(type) FROM pragma_table_info(s.name) WHERE name='fid') END
+       FROM sqlite_schema AS s WHERE s.type IN ('table','view') AND s.name GLOB '_dvs_*'`);
   } catch (error) {
     if (error?.data?.code !== "DATABASE_NOT_INITIALIZED")
       throw error;
     facts = { columns: ["name"], rows: [] };
   }
   assertCurrent();
-  const hasFacts = facts.rows.length > 0;
+  const objects = new Map(facts.rows.map(([name, type]) => [String(name), String(type)]));
+  const hasFacts = objects.size > 0;
+  const legacy = [];
+  const slots = new Set;
+  let configured = objects.has("_dvs_config");
+  for (const [name, type, fidType] of facts.rows) {
+    if (typeof name !== "string" || !name.startsWith("_dvs_index_") || type !== "table")
+      continue;
+    if (fidType === "INTEGER")
+      slots.add(name);
+    else if (fidType === "BLOB")
+      legacy.push(name.slice("_dvs_index_".length));
+    else
+      throw new Error(`楼层索引 ${name} 的 fid 类型无效，无法迁移。`);
+  }
+  const partial = [...objects.keys()].find((name) => name.startsWith("_dvs_range_") || name === "_dvs_versions");
+  if (configured && legacy.length)
+    throw new Error(`旧版楼层索引 ${indexTableName(legacy[0])} 与分段配置冲突，已停止迁移。`);
+  if (!configured && partial)
+    throw new Error(`聊天库已有 ${partial} 但缺少分段配置，已停止迁移。`);
+  let interval = options.snapshotInterval ?? 50;
+  if (configured) {
+    if (!objects.has("_dvs_versions"))
+      throw new Error("DVS 聊天库缺少楼层版本表。");
+    const fid = greeting ? greeting.fid : options.lastFid;
+    const config = await helper.query("SELECT snapshotInterval, EXISTS(SELECT 1 FROM _dvs_versions WHERE fid=?) FROM _dvs_config WHERE singleton=1", [fid]);
+    assertCurrent();
+    interval = Number(config.rows[0]?.[0]);
+    if (!Number.isSafeInteger(interval) || interval < 1)
+      throw new Error("DVS 聊天库缺少有效的分段配置。");
+    if (fid && !config.rows[0][1])
+      throw new Error("DVS 找不到楼层版本，请核对聊天关联。");
+  }
+  for (const [name, type] of objects) {
+    if (name.startsWith("_dvs_index_") && type === "view" && (!configured || objects.get(rangeTableName(name.slice("_dvs_index_".length))) !== "table"))
+      throw new Error(`DVS 楼层索引 ${name} 缺少区间表或分段配置。`);
+  }
   let current = null;
-  if (facts.rows.some((row) => row[0] === "_dvs_version")) {
+  if (objects.has("_dvs_version")) {
     const result = await helper.query('SELECT version FROM "_dvs_version" WHERE singleton = 1');
     assertCurrent();
     if (result.rows.length > 1 || result.rows.length && typeof result.rows[0][0] !== "string")
@@ -83716,7 +84042,7 @@ async function prepareDatabase(options) {
   if (!greeting && current === null && (options.lastFid || options.hasHistoricalFid?.()))
     throw new Error("当前聊天已有历史消息，但所选聊天库没有 DVS 版本记录。请核对存储模式和原聊天库。");
   const versions = new Map;
-  if (facts.rows.some((row) => row[0] === "_dvs_ext_version")) {
+  if (objects.has("_dvs_ext_version")) {
     const saved = await helper.query('SELECT key,version FROM "_dvs_ext_version"');
     assertCurrent();
     for (const [key, version] of saved.rows) {
@@ -83726,14 +84052,9 @@ async function prepareDatabase(options) {
     }
   }
   const { plan, keys, tableOptions, groupTables } = prepareTableGroups(options, current, versions);
-  if (!greeting && !plan.length) {
-    const storedTables = new Set(facts.rows.map(([name]) => name));
-    const missing = Object.keys(keys).map(indexTableName).filter((name) => !storedTables.has(name));
-    if (missing.length)
-      throw new Error(`当前聊天库缺少楼层索引表：${missing.join("、")}。请核对原聊天使用的存储或备份。`);
-  }
+  const indexSql = (name) => tableOptions[name].useVersion ? [createRangeSql(name), createIndexViewSql(name, interval)] : [createIndexSql(name, false)];
   const firstGreeting = !!greeting && !greeting.fid && !greeting.otherFids.length;
-  const pendingInit = firstGreeting && (!hasFacts || facts.rows.some((row) => row[0] === "_dvs_pending_init"));
+  const pendingInit = firstGreeting && (!hasFacts || objects.has("_dvs_pending_init"));
   const recovering = firstGreeting && !pendingInit, tables = Object.keys(keys);
   const versionTables = tables.filter((name) => tableOptions[name].useVersion);
   const initializedTables = new Set;
@@ -83752,29 +84073,38 @@ async function prepareDatabase(options) {
       throw failed;
     if (greeting.fid && (!hasFacts || current === null))
       throw new Error("开场白已有 fid，但对应 DVS 数据库版本缺失。");
-    if (recovering) {
-      const storedIndexes = new Set(facts.rows.map(([name]) => name));
-      const indexes = [];
-      const lastMigration = new Map(plan.map((step) => [step.owner, step]));
-      for (const [owner, names] of groupTables) {
-        const upgrade = lastMigration.get(owner === "_char" ? undefined : owner);
-        for (const name of names) {
-          const index = indexTableName(name);
-          if (upgrade && !storedIndexes.has(index)) {
-            const physical = await helper.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=? COLLATE NOCASE", [name]);
-            assertCurrent();
-            if (!physical.rows.length) {
-              (upgrade.newTables ??= []).push(name);
-              continue;
-            }
+  }
+  if (hasFacts && !pendingInit) {
+    const lastMigration = new Map(plan.map((step) => [step.owner, step]));
+    for (const [owner, names] of groupTables) {
+      const upgrade = lastMigration.get(owner === "_char" ? undefined : owner);
+      for (const name of names) {
+        const index = indexTableName(name);
+        if (objects.has(index) && slots.has(index) !== (tableOptions[name].useVersion === false))
+          throw new Error(`楼层索引 ${index} 与表的版本声明不符，已停止准备。`);
+        if (upgrade && !objects.has(index)) {
+          const physical = await helper.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=? COLLATE NOCASE", [name]);
+          assertCurrent();
+          if (!physical.rows.length) {
+            (upgrade.newTables ??= []).push(name);
+            continue;
           }
-          if (!storedIndexes.has(index))
-            throw new Error("聊天 DVS 数据库缺少已注册业务表的楼层索引，无法恢复开场白关联，请核对数据库结构。");
-          if (tableOptions[name].useVersion)
-            indexes.push(index);
         }
+        if (!objects.has(index))
+          throw new Error(recovering ? `聊天 DVS 数据库缺少已注册业务表的楼层索引：${index}，无法恢复开场白关联。` : `当前聊天库缺少楼层索引表：${index}。请核对原聊天使用的存储或备份。`);
       }
-      const candidates = indexes.length ? (await helper.query(`${indexes.map((name) => `SELECT DISTINCT fid FROM ${quoteIdentifier(name)}`).join(" UNION ")} LIMIT 2`)).rows : [];
+    }
+  }
+  if (!configured && (legacy.length || hasFacts && !pendingInit && versionTables.length)) {
+    if (current === null)
+      throw new Error("旧聊天库缺少 DVS 成功版本记录，无法升级楼层索引。");
+    await migrateIndexes(options, legacy, interval);
+    configured = true;
+  }
+  const createConfig = !configured && versionTables.length ? [DVS_RANGE_CONFIG_SQL, DVS_VERSIONS_SQL, `INSERT INTO _dvs_config VALUES(1,${interval},-1)`] : [];
+  if (greeting) {
+    if (recovering) {
+      const candidates = configured ? (await helper.query("SELECT fid FROM _dvs_versions LIMIT 2")).rows : [];
       assertCurrent();
       if (candidates.length > 1)
         throw new Error("聊天数据库中有多个楼层状态，无法确定开场白原来的关联，请核对聊天文件与数据库。");
@@ -83798,7 +84128,7 @@ async function prepareDatabase(options) {
     assertCurrent();
     const newIndexTables = [];
     if (owner !== undefined && options.definitions?.find((def) => def.key === owner)?.migrations) {
-      const existing = await helper.query("SELECT name FROM sqlite_schema WHERE type='table'");
+      const existing = await helper.query("SELECT name FROM sqlite_schema WHERE type IN ('table','view')");
       assertCurrent();
       const names = new Set(existing.rows.map(([name]) => String(name).toLowerCase()));
       for (const name of groupTables.get(owner) ?? []) {
@@ -83812,8 +84142,17 @@ async function prepareDatabase(options) {
       owner === undefined ? DVS_VERSION_TABLE_SQL : DVS_EXT_VERSION_TABLE_SQL,
       ...!hasFacts && item === plan[0] ? [DVS_GC_COUNTER_TABLE_SQL, 'INSERT INTO "_dvs_gc_counter" (singleton,successful_updates) VALUES (1,0)'] : [],
       ...!hasFacts && firstGreeting && item === plan[0] ? ["CREATE TABLE _dvs_pending_init (singleton INTEGER PRIMARY KEY)"] : [],
+      ...item === plan[0] ? createConfig : [],
       replaceLastFid(entry.content, recoveredFid ?? options.lastFid),
-      ...newIndexTables.map((name) => createIndexSql(name, tableOptions[name].useVersion)),
+      ...newIndexTables.flatMap(indexSql),
+      `CREATE TEMP TABLE _dvs_check_index (
+        valid INTEGER CONSTRAINT "作者 DDL 不能再创建旧版楼层索引，请改用区间表和只读视图" CHECK(valid=1)
+      )`,
+      `INSERT INTO temp._dvs_check_index SELECT NOT EXISTS (
+        SELECT 1 FROM sqlite_schema AS s WHERE s.type='table' AND s.name GLOB '_dvs_index_*'
+          AND EXISTS (SELECT 1 FROM pragma_table_info(s.name) WHERE name='fid' AND upper(type)='BLOB')
+      )`,
+      "DROP TABLE temp._dvs_check_index",
       ...(item.newTables ?? []).map((name) => `SELECT idx.fid FROM ${quoteIdentifier(indexTableName(name))} AS idx JOIN ${quoteIdentifier(name)} AS data ON data.rid=idx.rid LIMIT 0`),
       owner !== undefined ? `INSERT INTO "_dvs_ext_version" (key, version) VALUES (${sqlLiteral(owner)},${sqlLiteral(entry.version)}) ON CONFLICT(key) DO UPDATE SET version = excluded.version` : `INSERT INTO "_dvs_version" (singleton, version) VALUES (1, ${sqlLiteral(entry.version)}) ON CONFLICT(singleton) DO UPDATE SET version = excluded.version`
     ]);
@@ -83826,15 +84165,23 @@ async function prepareDatabase(options) {
   const select = (names) => Object.fromEntries(names.map((name) => [name, inspected[name]]));
   const schemas = select(tables.filter((name) => !tableOptions[name].internal));
   const internalSchemas = Object.fromEntries([...groupTables].map(([key, names]) => [key, names.filter((name) => tableOptions[name].internal)]).filter(([, names]) => names.length).map(([key, names]) => [key, select(names)]));
+  const hasVersionMap = configured || versionTables.length > 0;
   if (greeting && !greeting.fid) {
     assertCurrent();
     const fid = recoveredFid ?? uuidV7();
+    const opening = hasVersionMap ? [
+      ...!plan.length ? createConfig : [],
+      `UPDATE _dvs_config SET lastId = ${nextBase}`,
+      `INSERT INTO _dvs_versions (id,fid) SELECT lastId,${blobLiteral(fid)} FROM _dvs_config`
+    ] : [];
     if (recovering) {
       if (!recoveredFid) {
         const rows = versionTables.length ? (await helper.query(`${versionTables.map((name) => `SELECT 1 FROM ${quoteIdentifier(name)}`).join(" UNION ALL ")} LIMIT 1`)).rows : [];
         assertCurrent();
         if (rows.length)
           throw new Error("聊天数据库中有业务数据但没有楼层索引，无法恢复开场白关联，请核对聊天文件与数据库。");
+        if (opening.length)
+          await chat.runSql(opening);
       }
     } else {
       const statements = tables.filter((name) => !tableOptions[name].useVersion).flatMap((name) => [
@@ -83843,8 +84190,9 @@ async function prepareDatabase(options) {
         `DELETE FROM ${quoteIdentifier(name)}`
       ]);
       const additional = greeting.otherFids.length ? [...initializedTables].filter((name) => tableOptions[name].useVersion) : [];
+      statements.push(...opening);
       for (const name of additional)
-        statements.push(createIndexSql(name));
+        statements.push(...indexSql(name));
       statements.push(...newOpeningRows(additional, initialSql, fid));
       if (pendingInit)
         statements.push("DROP TABLE _dvs_pending_init");
@@ -83853,9 +84201,12 @@ async function prepareDatabase(options) {
           continue;
         const useVersion = tableOptions[name].useVersion;
         if (useVersion)
-          statements.push(createIndexSql(name));
+          statements.push(...indexSql(name));
         if (initializedTables.has(name))
-          statements.push(`INSERT INTO ${quoteIdentifier(indexTableName(name))} (fid, rid) SELECT ${useVersion ? blobLiteral(fid) : "128"}, data.rid FROM ${quoteIdentifier(name)} AS data WHERE NOT EXISTS (SELECT 1 FROM ${quoteIdentifier(indexTableName(name))} AS idx WHERE idx.rid = data.rid)`);
+          statements.push(useVersion ? `INSERT INTO ${quoteIdentifier(rangeTableName(name))} (start,end,rid)
+                 SELECT c.start,c.end,data.rid FROM (SELECT lastId AS start,${segmentEnd} AS end FROM _dvs_config) AS c
+                 CROSS JOIN ${quoteIdentifier(name)} AS data
+                 WHERE NOT EXISTS (SELECT 1 FROM ${quoteIdentifier(rangeTableName(name))} AS idx WHERE idx.rid=data.rid)` : `INSERT INTO ${quoteIdentifier(indexTableName(name))} (fid, rid) SELECT 128, rid FROM ${quoteIdentifier(name)}`);
       }
       assertCurrent();
       await chat.runSql(statements);
@@ -83869,10 +84220,10 @@ async function prepareDatabase(options) {
       throw error;
     }
     assertCurrent();
-    return { fid, schemas, internalSchemas };
+    return { fid, hasVersionMap, schemas, internalSchemas };
   }
   assertCurrent();
-  return { fid: greeting?.fid ?? options.lastFid, schemas, internalSchemas };
+  return { fid: greeting?.fid ?? options.lastFid, hasVersionMap, schemas, internalSchemas };
 }
 
 // src/dvs2/ui/popup.ts
@@ -84422,6 +84773,80 @@ async function saveMemoryUpdate(state, messageId, result, config) {
   });
 }
 
+// src/dvs2/ext/tables/management-sql.ts
+function managementCommands(operation, fid) {
+  const { kind, schema, oldRid, newRid, values } = operation;
+  const targetFid = schema.useVersion === false ? 128 : fid;
+  const cleanup = schema.useVersion === false ? [
+    {
+      kind: "write",
+      sql: `DELETE FROM ${quoteIdentifier(schema.name)} WHERE NOT EXISTS (SELECT 1 FROM ${quoteIdentifier(schema.indexName)} AS idx WHERE idx.rid = ${quoteIdentifier(schema.name)}.rid)`
+    }
+  ] : [];
+  const table = quoteIdentifier(schema.name), index = quoteIdentifier(schema.indexName), commands = [];
+  if (kind !== "insert")
+    commands.push({
+      kind: "check",
+      sql: `SELECT CASE WHEN (SELECT count(*) FROM ${index} AS idx JOIN ${table} AS data ON data.rid = idx.rid WHERE idx.fid = ? AND idx.rid = ?) = 1 THEN 1 ELSE 0 END`,
+      binds: [targetFid, oldRid]
+    });
+  if (kind === "remove") {
+    if (schema.useVersion !== false)
+      return [...commands, ...endRange(schema.name, oldRid)];
+    commands.push({
+      kind: "write",
+      sql: `DELETE FROM ${index} WHERE fid = ? AND rid = ?`,
+      binds: [targetFid, oldRid],
+      expectChanges: 1
+    });
+    return [...commands, ...cleanup];
+  }
+  const columns = Object.keys(values);
+  if (kind === "insert")
+    commands.push({
+      kind: "write",
+      sql: `INSERT INTO ${table} (${["rid", ...columns].map(quoteIdentifier).join(",")}) VALUES (${["rid", ...columns].map(() => "?").join(",")})`,
+      binds: [newRid, ...columns.map((name) => values[name])],
+      expectChanges: 1
+    });
+  else {
+    const writable = schema.columns.filter((column) => column.hidden === 0 && column.name !== "rid");
+    commands.push({
+      kind: "write",
+      sql: `INSERT INTO ${table} (${["rid", ...writable.map((column) => column.name)].map(quoteIdentifier).join(",")}) SELECT ?,${writable.map((column) => Object.hasOwn(values, column.name) ? "?" : `data.${quoteIdentifier(column.name)}`).join(",")} FROM ${table} AS data WHERE data.rid = ?`,
+      binds: [
+        newRid,
+        ...writable.filter((column) => Object.hasOwn(values, column.name)).map((column) => values[column.name]),
+        oldRid
+      ],
+      expectChanges: 1
+    });
+  }
+  commands.push({
+    kind: "check",
+    sql: `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM ${table} AS fresh JOIN ${table} AS data ON ${schema.keys.map((key) => `fresh.${quoteIdentifier(key)} IS data.${quoteIdentifier(key)}`).join(" AND ")} JOIN ${index} AS idx ON idx.rid = data.rid WHERE fresh.rid = ? AND idx.fid = ?${kind === "update" ? " AND data.rid != ?" : ""}) THEN 1 ELSE 0 END`,
+    binds: kind === "update" ? [newRid, targetFid, oldRid] : [newRid, targetFid]
+  });
+  if (schema.useVersion !== false) {
+    if (kind === "update")
+      commands.push(...endRange(schema.name, oldRid));
+    commands.push(addRange(schema.name, newRid));
+    return commands;
+  }
+  commands.push(kind === "insert" ? {
+    kind: "write",
+    sql: `INSERT INTO ${index} (fid,rid) VALUES (?,?)`,
+    binds: [targetFid, newRid],
+    expectChanges: 1
+  } : {
+    kind: "write",
+    sql: `UPDATE ${index} SET rid = ? WHERE fid = ? AND rid = ?`,
+    binds: [newRid, targetFid, oldRid],
+    expectChanges: 1
+  });
+  return [...commands, ...cleanup];
+}
+
 // src/dvs2/ext/tables/state.ts
 function reject(message) {
   throw new ServiceError({
@@ -84803,7 +85228,12 @@ class State {
       try {
         await this.writable();
         sent = true;
-        const commands = entries.flatMap((entry) => managementCommands(entry.operation, this.fixedFid));
+        const commands = entries.some((entry) => entry.operation.schema.useVersion !== false) ? prepareEdit(this.fixedFid, [
+          ...Object.values(this.schemas),
+          ...Object.values(this.options.internalSchemas ?? {}).flatMap((group) => Object.values(group))
+        ]) : [];
+        for (const entry of entries)
+          commands.push(...managementCommands(entry.operation, this.fixedFid));
         if (entries.some((entry) => entry.operation.kind !== "insert"))
           commands.push(orphanOperationCommand());
         const result = await this.options.helper.checkedTransaction(commands);
@@ -86408,13 +86838,21 @@ function captureFinalTables(oldTables, schemas, input, newKeys = {}, matches) {
 // src/dvs2/ext/tables/variable-sql.ts
 async function captureSnapshot(helper, schemas, fid, unversionedFid = 128) {
   const tables = Object.create(null), rids = Object.create(null);
+  let bounds;
+  if (fid && Object.values(schemas).some((schema) => schema.useVersion !== false)) {
+    const row = (await helper.query("SELECT id / snapshotInterval * snapshotInterval,id FROM _dvs_versions CROSS JOIN _dvs_config WHERE fid = ?", [fid])).rows[0];
+    if (!row)
+      throw new Error("DVS 找不到楼层版本，请核对聊天关联。");
+    bounds = [Number(row[0]), Number(row[1]), Number(row[1])];
+  }
   for (const schema of Object.values(schemas)) {
     tables[schema.name] = [];
     rids[schema.name] = [];
     if (fid === null && schema.useVersion !== false)
       continue;
-    const index = quoteIdentifier(schema.indexName), table = quoteIdentifier(schema.name);
-    const result = await helper.query(`SELECT data.* FROM ${index} AS idx LEFT JOIN ${table} AS data ON data.rid = idx.rid WHERE idx.fid = ? ORDER BY idx.rid`, [schema.useVersion === false ? unversionedFid : fid]);
+    const slots = schema.useVersion === false;
+    const index = quoteIdentifier(slots ? schema.indexName : rangeTableName(schema.name)), table = quoteIdentifier(schema.name);
+    const result = await helper.query(`SELECT data.* FROM ${index} AS idx LEFT JOIN ${table} AS data ON data.rid = idx.rid WHERE ${slots ? "idx.fid = ?" : "idx.start BETWEEN ? AND ? AND idx.end > ?"} ORDER BY idx.rid`, slots ? [unversionedFid] : bounds);
     for (const values of result.rows) {
       const row = Object.create(null);
       result.columns.forEach((name, i) => {
@@ -86428,7 +86866,7 @@ async function captureSnapshot(helper, schemas, fid, unversionedFid = 128) {
   }
   return { tables, rids };
 }
-function inheritTableIndex(schema, source, target, count, tablesCommitted = false) {
+function inheritTableIndex(schema, source, count, tablesCommitted = false) {
   const index = quoteIdentifier(schema.indexName);
   if (schema.useVersion === false) {
     const commands = [
@@ -86443,15 +86881,7 @@ function inheritTableIndex(schema, source, target, count, tablesCommitted = fals
     });
     return commands;
   }
-  const commands = [check2(`NOT EXISTS (SELECT 1 FROM ${index} WHERE fid = ?)`, [target])];
-  if (source)
-    commands.push({
-      kind: "write",
-      sql: `INSERT INTO ${index} (fid,rid) SELECT ?,rid FROM ${index} WHERE fid = ?`,
-      binds: [target, source],
-      expectChanges: count
-    });
-  return commands;
+  return source ? [copySnapshot(schema, source)] : [];
 }
 function check2(sql, binds = []) {
   return { kind: "check", sql: `SELECT CASE WHEN (${sql}) THEN 1 ELSE 0 END`, binds };
@@ -86471,7 +86901,8 @@ function compileVariableCommands(input) {
     identifierBytes(sourceFid);
   const matches = Object.create(null);
   const finalTables = captureFinalTables(oldTables, schemas, input.finalTables, input.newKeys, matches);
-  const commands = [], finalChecks = [];
+  const all = [...Object.values(schemas), ...(input.inheritedTables ?? []).map((item) => item.schema)];
+  const commands = input.hasVersionMap || all.some((schema) => schema.useVersion !== false) ? allocateVersion(sourceFid, newFid, !!input.newBranch) : [], finalChecks = [];
   for (const schema of Object.values(schemas)) {
     const index = quoteIdentifier(schema.indexName), table = quoteIdentifier(schema.name), ids = rids[schema.name] ?? [], old = oldTables[schema.name], final = finalTables[schema.name];
     const source = schema.useVersion === false ? 0 : sourceFid;
@@ -86479,7 +86910,7 @@ function compileVariableCommands(input) {
     if (ids.length !== old.length || new Set(ids.map(hex)).size !== ids.length || source === null && ids.length)
       throw new Error("DVS 起点业务行与 rid 集合不一致。");
     const start = commands.length;
-    commands.push(...inheritTableIndex(schema, sourceFid, newFid, ids.length, input.tablesCommitted));
+    commands.push(...inheritTableIndex(schema, sourceFid, ids.length, input.tablesCommitted));
     const reused = new Set;
     const writable = schema.columns.filter((column) => column.hidden === 0 && column.name !== "rid");
     for (const [position, row] of final.entries()) {
@@ -86497,32 +86928,39 @@ function compileVariableCommands(input) {
       });
       if (source !== null && columns.length < writable.length && !explicitAdd)
         commands.push(check2(`NOT EXISTS (SELECT 1 FROM ${table} AS fresh JOIN ${table} AS source ON ${schema.keys.map((key) => `fresh.${quoteIdentifier(key)} IS source.${quoteIdentifier(key)}`).join(" AND ")} JOIN ${index} AS sourceIdx ON sourceIdx.rid = source.rid WHERE fresh.rid = ? AND sourceIdx.fid = ?)`, [rid, source]));
-      commands.push({
-        kind: "write",
-        sql: `INSERT INTO ${index} (fid,rid) VALUES (?,?)`,
-        binds: [target, rid],
-        expectChanges: 1
-      });
+      if (schema.useVersion !== false)
+        commands.push(addRange(schema.name, rid));
+      else
+        commands.push({
+          kind: "write",
+          sql: `INSERT INTO ${index} (fid,rid) VALUES (?,?)`,
+          binds: [target, rid],
+          expectChanges: 1
+        });
     }
     if (source !== null) {
       for (const [i, rid] of ids.entries())
-        if (!reused.has(i))
-          commands.push({
-            kind: "write",
-            sql: `DELETE FROM ${index} WHERE fid = ? AND rid = ?`,
-            binds: [target, rid],
-            expectChanges: 1
-          });
+        if (!reused.has(i)) {
+          if (schema.useVersion !== false)
+            commands.push(...endRange(schema.name, rid));
+          else
+            commands.push({
+              kind: "write",
+              sql: `DELETE FROM ${index} WHERE fid = ? AND rid = ?`,
+              binds: [target, rid],
+              expectChanges: 1
+            });
+        }
     }
     for (let i = start;i < commands.length; i++)
       commands[i].statementGroup = schema.name;
     finalChecks.push(...finalTableChecks(schema, source, target, final.length));
   }
   for (const { schema, count } of input.inheritedTables ?? []) {
-    commands.push(...inheritTableIndex(schema, sourceFid, newFid, count, input.tablesCommitted));
+    commands.push(...inheritTableIndex(schema, sourceFid, count, input.tablesCommitted));
     finalChecks.push(...finalTableChecks(schema, schema.useVersion === false ? 0 : sourceFid, schema.useVersion === false ? 128 : newFid, count));
   }
-  const cleanup = [...Object.values(schemas), ...(input.inheritedTables ?? []).map((item) => item.schema)].filter((schema) => schema.useVersion === false).map((schema) => ({
+  const cleanup = all.filter((schema) => schema.useVersion === false).map((schema) => ({
     kind: "write",
     sql: `DELETE FROM ${quoteIdentifier(schema.name)} WHERE NOT EXISTS (SELECT 1 FROM ${quoteIdentifier(schema.indexName)} AS idx WHERE idx.rid = ${quoteIdentifier(schema.name)}.rid)`
   }));
@@ -98170,6 +98608,8 @@ class DvsTables {
       finalTables,
       newKeys: calculated.newKeys,
       newFid,
+      newBranch: (ctx.ai?.swipeid ?? 0) > 0 || !!ctx.ai?.versionid,
+      hasVersionMap: fixed.hasVersionMap,
       inheritedTables,
       tablesCommitted: fixed.tablesCommitted
     });
@@ -102437,7 +102877,23 @@ function createHelperPort(port) {
     checkedTransaction: (commands) => port.enqueue({
       type: "checked-transaction",
       commands: commands.map((command) => ({ ...command, binds: serializeBinds(command.binds) }))
-    }, 0)
+    }, 0),
+    async persistedTransaction(commands) {
+      const result = await port.execute({
+        type: "checked-transaction",
+        persisted: true,
+        commands: commands.map((command) => ({ ...command, binds: serializeBinds(command.binds) }))
+      });
+      if (!result || typeof result !== "object" || !("committed" in result) || result.committed !== true || !("persisted" in result) || result.persisted !== true)
+        throw new ServiceError({
+          code: "RESULT_UNCONFIRMED",
+          message: "未收到本次事务的文件保存确认。",
+          executionState: result && typeof result === "object" && "committed" in result && result.committed === true ? "committed" : "unknown",
+          businessResult: "unknown",
+          resultState: "unconfirmed",
+          retryable: false
+        });
+    }
   };
 }
 
@@ -102843,7 +103299,7 @@ function createDvsRuntime(owner, service, options) {
   let updateStatus = idleStatus;
   let statusScope;
   const invalidTargets = new WeakMap;
-  let referenceScope = { unconfirmed: false };
+  let referenceScope = { prepared: false, unconfirmed: false };
   const assertConfirmed = (target) => {
     const error = invalidTargets.get(target.message)?.get(target.swipeid);
     if (error)
@@ -103081,7 +103537,15 @@ function createDvsRuntime(owner, service, options) {
         return;
       target.assertCurrent();
     }
-    const read = await captureRead(target);
+    const scope = referenceScope;
+    const read = await captureRead(target).catch((cause) => {
+      if (scope === referenceScope && registration === lease && !scope.prepared) {
+        ready = false;
+        registrationFailure = { avatar: registrationAvatar, chat: adapter.context().chat, cause };
+        publishRegistration();
+      }
+      throw cause;
+    });
     if (!generation && !referenceScope.unconfirmed) {
       try {
         await cleanupCurrent(read);
@@ -103092,6 +103556,7 @@ function createDvsRuntime(owner, service, options) {
     target.assertCurrent();
     if (registration !== lease)
       return;
+    registrationFailure = undefined;
     ready = true;
     publishRegistration();
     lease.opening?.initial?.resolve();
@@ -103241,11 +103706,17 @@ function createDvsRuntime(owner, service, options) {
         helper: sql,
         uniqueKeys: lease.uniqueKeys,
         dvsTableOptions: lease.dvsTableOptions,
+        snapshotInterval: lease.snapshotInterval,
         definitions: lease.definitions,
         activeExtensions,
         entries,
         lastFid: currentVersion ? parseUuid(currentVersion) : null,
         hasHistoricalFid: () => adapter.readReferences().length > 0,
+        readVersions: () => ({
+          selected: readMessageReferences(capturedChat, "selected").map(parseUuid),
+          others: readMessageReferences(capturedChat, "others").map(parseUuid)
+        }),
+        showIndexMigration: options.showIndexMigration,
         ...adapter.context().chat.length === 1 && preparationTarget.floorid === 0 ? {
           greeting: {
             welcomeId: preparationTarget.swipeid,
@@ -103268,8 +103739,15 @@ function createDvsRuntime(owner, service, options) {
       chatDbId,
       preparationTarget.key
     ]);
-    if (!tablePreparation || tablePreparation.lease !== lease || tablePreparation.chat !== capturedChat || tablePreparation.key !== preparationKey || tablePreparation.signal !== signal) {
-      const operation = { lease, chat: capturedChat, key: preparationKey, signal, work: prepare() };
+    if (!tablePreparation || tablePreparation.lease !== lease || tablePreparation.chat !== capturedChat || tablePreparation.message !== preparationTarget.message || tablePreparation.key !== preparationKey || tablePreparation.signal !== signal) {
+      const operation = {
+        lease,
+        chat: capturedChat,
+        message: preparationTarget.message,
+        key: preparationKey,
+        signal,
+        work: prepare()
+      };
       tablePreparation = operation;
       operation.work.finally(() => {
         if (tablePreparation === operation)
@@ -103278,6 +103756,7 @@ function createDvsRuntime(owner, service, options) {
     }
     const result = await tablePreparation.work;
     assertCurrent();
+    capturedReferenceScope.prepared = true;
     const shared = {
       char,
       chat,
@@ -103287,6 +103766,7 @@ function createDvsRuntime(owner, service, options) {
       referenceScope: capturedReferenceScope,
       registration: lease,
       schemas: result.schemas,
+      hasVersionMap: result.hasVersionMap,
       internalSchemas: result.internalSchemas,
       signal
     };
@@ -103705,7 +104185,7 @@ function createDvsRuntime(owner, service, options) {
                 }
               };
               try {
-                const response = await requestModel({ ...snapshot, config: { ...snapshot.config, outputFormat: prepared.outputFormat } }, prepared.raw ? prepared.messages : composePreNarrativeMessages(prepared.messages, snapshot.config.model), signal, {
+                const response = await requestModel(storyHost?.interaction?.key === dialogueKey ? snapshot : { ...snapshot, config: { ...snapshot.config, outputFormat: prepared.outputFormat } }, prepared.raw ? prepared.messages : composePreNarrativeMessages(prepared.messages, snapshot.config.model), signal, {
                   purpose: diagnostics ? "preprocess" : undefined,
                   fetch: owner.fetch?.bind(owner),
                   getRequestHeaders: () => adapter.context().getRequestHeaders(),
@@ -104138,6 +104618,8 @@ function createDvsRuntime(owner, service, options) {
         throw new Error("DVS 注册脚本尚未启用。");
       if (input.preUpdate !== undefined && typeof input.preUpdate !== "function" || input.postUpdate !== undefined && typeof input.postUpdate !== "function")
         throw new Error("DVS 可选作者回调必须是函数。");
+      if (input.snapshotInterval !== undefined && (!Number.isSafeInteger(input.snapshotInterval) || input.snapshotInterval < 1))
+        throw new Error("DVS snapshotInterval 必须是正整数。");
       const dvsTableOptions = normalizeTableOptions(input.dvsTableOptions, input.uniqueKeys);
       const uniqueKeys = Object.fromEntries(Object.entries(dvsTableOptions).filter(([, option]) => !option.internal).map(([name, option]) => [name, option.keys]));
       const items = input.preNarrativeUi ?? [];
@@ -104557,7 +105039,7 @@ function createDvsRuntime(owner, service, options) {
         throw new Error("DVS 模板状态只能读取 AI 回复。");
       return openPromptState(await captureRead(fixed, signal));
     },
-    async getTemplateEjs(target, signal = new AbortController().signal) {
+    async getTemplateEjs(target, signal = querySignal) {
       const lease = assertRegistered();
       let state;
       if (target) {
@@ -104719,14 +105201,13 @@ function createDvsRuntime(owner, service, options) {
       const avatar = groupId != null && groupId !== "" ? undefined : adapter.avatar();
       storyInjections.retainAvatar(avatar);
       extensionCache.retain(avatar);
-      referenceScope = { unconfirmed: false };
-      tablePreparation = undefined;
+      referenceScope = { prepared: false, unconfirmed: false };
       if (updateStatus.phase !== "idle")
         publishStatus(idleStatus);
       return true;
     },
     async recordDeletion() {
-      if (!isReady())
+      if (!isReady() || !referenceScope.prepared)
         return;
       referenceScope.unconfirmed = true;
       const target = service.captureTarget("chat");
@@ -106309,7 +106790,7 @@ var _hoisted_422 = ["id", "aria-invalid"];
 var _hoisted_521 = ["id", "placeholder"];
 var _hoisted_616 = { class: "dvs:relative dvs:flex dvs:gap-1.5" };
 var _hoisted_716 = ["id", "aria-invalid", "aria-expanded"];
-var _hoisted_815 = ["aria-selected", "onMousedown"];
+var _hoisted_815 = ["aria-selected", "onClick"];
 var _hoisted_913 = { class: "dvs:grid dvs:grid-cols-1 dvs:gap-x-3 dvs:gap-y-3 dvs:@[34rem]:grid-cols-2" };
 var _hoisted_1011 = { class: "dvs:grid dvs:grid-cols-1 dvs:gap-x-3 dvs:gap-y-2.5 dvs:@[15rem]:grid-cols-2 dvs:@[34rem]:grid-cols-3" };
 var _hoisted_1116 = { class: "dvs:mb-1 dvs:flex dvs:items-center dvs:gap-1" };
@@ -106483,7 +106964,8 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
                     role: "option",
                     "aria-selected": name === $setup.form.config.model,
                     class: normalizeClass(["dvs:cursor-pointer dvs:rounded-md dvs:px-2 dvs:py-1 dvs:font-dvs-mono dvs:text-[0.9em]", [$setup.look.popupItem, name === $setup.form.config.model && $setup.look.accent]]),
-                    onMousedown: withModifiers(($event) => ($setup.form.config.model = name, $setup.modelsOpen = false), ["prevent"])
+                    onMousedown: _cache[9] || (_cache[9] = withModifiers(() => {}, ["prevent"])),
+                    onClick: ($event) => ($setup.form.config.model = name, $setup.modelsOpen = false)
                   }, toDisplayString(name), 43, _hoisted_815);
                 }), 128))
               ], 2)) : createCommentVNode("v-if", true)
@@ -106507,7 +106989,7 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
           default: withCtx(() => [
             createVNode($setup["ConfigSegmented"], {
               modelValue: $setup.form.config.outputFormat,
-              "onUpdate:modelValue": _cache[9] || (_cache[9] = ($event) => $setup.form.config.outputFormat = $event),
+              "onUpdate:modelValue": _cache[10] || (_cache[10] = ($event) => $setup.form.config.outputFormat = $event),
               label: "输出格式",
               options: $setup.formatOptions
             }, null, 8, ["modelValue", "options"])
@@ -106523,7 +107005,7 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
               "model-value": $setup.form.config.stream ? "on" : "off",
               label: "调用方式",
               options: [{ value: "off", label: "非流式" }, { value: "on", label: "流式" }],
-              "onUpdate:modelValue": _cache[10] || (_cache[10] = ($event) => $setup.form.config.stream = $event === "on")
+              "onUpdate:modelValue": _cache[11] || (_cache[11] = ($event) => $setup.form.config.stream = $event === "on")
             }, null, 8, ["model-value"])
           ]),
           _: 1
@@ -106534,14 +107016,14 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
         class: normalizeClass(["dvs:group/adv dvs:rounded-lg", $setup.look.box])
       }, [
         createBaseVNode("summary", {
-          onClick: _cache[11] || (_cache[11] = ($event) => $setup.pinWhileToggling($event.currentTarget)),
+          onClick: _cache[12] || (_cache[12] = ($event) => $setup.pinWhileToggling($event.currentTarget)),
           class: normalizeClass(["dvs:flex dvs:cursor-pointer dvs:list-none dvs:items-center dvs:gap-2 dvs:rounded-lg dvs:px-3 dvs:py-2 dvs:select-none dvs:[&::-webkit-details-marker]:hidden", $setup.look.hoverRow])
         }, [
           createVNode($setup["PhSlidersHorizontal"], {
             size: 15,
             class: normalizeClass($setup.look.muted)
           }, null, 8, ["class"]),
-          _cache[19] || (_cache[19] = createBaseVNode("span", { class: "dvs:font-medium" }, "高级参数", -1)),
+          _cache[20] || (_cache[20] = createBaseVNode("span", { class: "dvs:font-medium" }, "高级参数", -1)),
           $setup.changedCount ? (openBlock(), createElementBlock("span", {
             key: 0,
             class: normalizeClass(["dvs:rounded dvs:px-1.5 dvs:text-[0.82em]", $setup.look.badgeAccent])
@@ -106641,12 +107123,12 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
                   size: 12,
                   weight: "fill"
                 }),
-                _cache[20] || (_cache[20] = createTextVNode("DeepSeek 关闭思考 ", -1))
+                _cache[21] || (_cache[21] = createTextVNode("DeepSeek 关闭思考 ", -1))
               ], 2)
             ]),
             withDirectives(createBaseVNode("textarea", {
               id: `${$setup.id}-extra`,
-              "onUpdate:modelValue": _cache[12] || (_cache[12] = ($event) => $setup.extraText = $event),
+              "onUpdate:modelValue": _cache[13] || (_cache[13] = ($event) => $setup.extraText = $event),
               class: normalizeClass($setup.look.textarea),
               rows: $setup.textRows($setup.extraText),
               spellcheck: "false",
@@ -106675,7 +107157,7 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
             ]),
             withDirectives(createBaseVNode("textarea", {
               id: `${$setup.id}-exclude`,
-              "onUpdate:modelValue": _cache[13] || (_cache[13] = ($event) => $setup.form.config.excludeBody = $event),
+              "onUpdate:modelValue": _cache[14] || (_cache[14] = ($event) => $setup.form.config.excludeBody = $event),
               class: normalizeClass($setup.look.textarea),
               rows: $setup.textRows($setup.form.config.excludeBody),
               spellcheck: "false",
@@ -106702,13 +107184,13 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
                   size: 12,
                   weight: "fill"
                 }),
-                _cache[21] || (_cache[21] = createTextVNode("opencode会话头", -1))
+                _cache[22] || (_cache[22] = createTextVNode("opencode会话头", -1))
               ], 2)
             ]),
             withDirectives(createBaseVNode("textarea", {
               id: `${$setup.id}-headers`,
               ref: "headerInput",
-              "onUpdate:modelValue": _cache[14] || (_cache[14] = ($event) => $setup.form.config.extraHeaders = $event),
+              "onUpdate:modelValue": _cache[15] || (_cache[15] = ($event) => $setup.form.config.extraHeaders = $event),
               class: normalizeClass($setup.look.textarea),
               rows: $setup.textRows($setup.form.config.extraHeaders),
               spellcheck: "false",
@@ -106739,7 +107221,7 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
             size: 15,
             class: normalizeClass($setup.look.muted)
           }, null, 8, ["class"]),
-          _cache[22] || (_cache[22] = createBaseVNode("span", { class: "dvs:font-medium" }, "测试结果", -1))
+          _cache[23] || (_cache[23] = createBaseVNode("span", { class: "dvs:font-medium" }, "测试结果", -1))
         ]),
         createBaseVNode("ul", _hoisted_275, [
           (openBlock(true), createElementBlock(Fragment, null, renderList($setup.testRows, ([label, item]) => {
@@ -106770,7 +107252,7 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
           key: 0,
           class: normalizeClass(["dvs:mt-2 dvs:flex dvs:flex-wrap dvs:items-center dvs:gap-2 dvs:pt-2 dvs:text-[0.92em]", $setup.look.ruleTop])
         }, [
-          _cache[23] || (_cache[23] = createTextVNode(" 推荐输出格式：", -1)),
+          _cache[24] || (_cache[24] = createTextVNode(" 推荐输出格式：", -1)),
           createBaseVNode("strong", null, toDisplayString($setup.FORMAT_NAMES[$setup.result.suggestedFormat]), 1),
           $setup.form.config.outputFormat === $setup.result.suggestedFormat ? (openBlock(), createElementBlock("span", {
             key: 0,
@@ -106779,7 +107261,7 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
             key: 1,
             label: "改用推荐格式",
             class: "dvs:ms-auto",
-            onClick: _cache[15] || (_cache[15] = ($event) => $setup.form.config.outputFormat = $setup.result.suggestedFormat)
+            onClick: _cache[16] || (_cache[16] = ($event) => $setup.form.config.outputFormat = $setup.result.suggestedFormat)
           }))
         ], 2)) : (openBlock(), createElementBlock("p", {
           key: 1,
@@ -106789,7 +107271,7 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
             size: 14,
             weight: "fill"
           }),
-          _cache[24] || (_cache[24] = createTextVNode("测试没有完成，修正上面的问题后再试一次。 ", -1))
+          _cache[25] || (_cache[25] = createTextVNode("测试没有完成，修正上面的问题后再试一次。 ", -1))
         ], 2))
       ], 2)) : createCommentVNode("v-if", true),
       $setup.formError ? (openBlock(), createBlock($setup["ConfigNotice"], {
@@ -106805,14 +107287,14 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
           key: 0,
           icon: $setup.PhStop,
           label: "取消测试",
-          onClick: _cache[16] || (_cache[16] = ($event) => $setup.cancelPending("已取消测试。"))
+          onClick: _cache[17] || (_cache[17] = ($event) => $setup.cancelPending("已取消测试。"))
         }, null, 8, ["icon"])) : (openBlock(), createBlock($setup["ConfigButton"], {
           key: 1,
           icon: $setup.PhFlask,
           label: "测试",
           disabled: !!$setup.pending,
           title: "最多发送 3 次固定请求，可能产生少量费用；不读取聊天，也不更新变量",
-          onClick: _cache[17] || (_cache[17] = ($event) => $setup.run("test"))
+          onClick: _cache[18] || (_cache[18] = ($event) => $setup.run("test"))
         }, null, 8, ["icon", "disabled"])),
         createBaseVNode("span", {
           class: normalizeClass(["dvs:text-[0.82em] dvs:@max-[26rem]:hidden", $setup.look.faint]),
@@ -106827,9 +107309,9 @@ function render48(_ctx, _cache, $props, $setup, $data, $options) {
             label: "取消",
             variant: "ghost",
             disabled: $props.saving,
-            onClick: _cache[18] || (_cache[18] = ($event) => $setup.emit("cancel"))
+            onClick: _cache[19] || (_cache[19] = ($event) => $setup.emit("cancel"))
           }, null, 8, ["disabled"]),
-          _cache[25] || (_cache[25] = createBaseVNode("button", {
+          _cache[26] || (_cache[26] = createBaseVNode("button", {
             type: "submit",
             class: "dvs:contents",
             tabindex: "-1",
@@ -112835,6 +113317,57 @@ function mountMemoryResults(owner, runtime) {
   };
 }
 
+// src/dvs2/ui/index-migration.ts
+async function showIndexMigration() {
+  const { Popup, POPUP_TYPE, POPUP_RESULT } = await loadNativePopup();
+  const content = document.createElement("div");
+  content.className = "dvs2-dialog";
+  content.setAttribute("role", "document");
+  content.setAttribute("aria-label", "聊天数据迁移");
+  const title = document.createElement("h3");
+  title.textContent = "正在升级当前聊天数据";
+  const message = document.createElement("p");
+  message.textContent = "迁移和保存期间请勿刷新页面或离开当前聊天。";
+  message.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;max-height:50dvh;overflow:auto";
+  const status = document.createElement("section");
+  status.setAttribute("aria-live", "polite");
+  status.append(title, message);
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "关闭";
+  close.disabled = true;
+  const footer = document.createElement("footer");
+  footer.style.textAlign = "right";
+  footer.append(close);
+  content.append(status, footer);
+  let timer;
+  const popup = new Popup(content, POPUP_TYPE.TEXT, "", {
+    okButton: false,
+    cancelButton: false,
+    wider: false,
+    onClosing() {
+      if (close.disabled)
+        return false;
+      clearTimeout(timer);
+      return true;
+    }
+  });
+  const dismiss = () => void popup.complete(POPUP_RESULT.AFFIRMATIVE);
+  close.addEventListener("click", dismiss);
+  popup.show();
+  return (failure) => {
+    close.disabled = false;
+    if (failure !== undefined) {
+      title.textContent = "迁移失败";
+      message.textContent = failure;
+    } else {
+      title.textContent = "迁移完成";
+      message.textContent = "聊天数据已升级并保存。";
+      timer = setTimeout(dismiss, 3000);
+    }
+  };
+}
+
 // src/dvs2/entry.ts
 var ownerKey = Symbol.for("st-sqlite-helper.dvs-owner");
 async function startDvs2(owner, service, options) {
@@ -112851,6 +113384,7 @@ async function startDvs2(owner, service, options) {
   });
   let ui;
   const runtime = createDvsRuntime(owner, service, {
+    showIndexMigration,
     ...options,
     async showStoryConflict(error, signal) {
       const { Popup, POPUP_TYPE } = await loadNativePopup();

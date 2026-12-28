@@ -37,7 +37,7 @@ SQLite Helper 提供数据库和文件保存，DVS 管理每条 AI 回复对应�
 
 | 名称 | 要查的规则 |
 | --- | --- |
-| `register`、`dvsTableOptions`、`uniqueKeys`、`useVersion` | [声明与默认值](#注册与查询) · [注销与 onRegistrationChange](#注册状态与脚本关闭) |
+| `register`、`snapshotInterval`、`dvsTableOptions`、`uniqueKeys`、`useVersion` | [声明与默认值](#注册与查询) · [注销与 onRegistrationChange](#注册状态与脚本关闭) |
 | `getState`、`table`、`internal`、`CHAR_KEY` | [选楼与查询](#查询表数据) · [内部表访问](#宏state-与-ejs-访问对照) |
 | `transaction`、`onUpdate` | [修改与逻辑事务](#修改与逻辑事务) · [通知](#数据更新通知) |
 | `DVS_DATA`、`DVS_FILTER`、`DVS_PLOT`、`DVS_EXT` | [内容宏](#提示词内容宏) · [条目名](#世界书名称标签) |
@@ -82,6 +82,8 @@ const items = await state.table('道具')
 - 同脚本重新注册会替换声明。旧 dispose 不会清掉新注册。
 - `scriptId` 填当前脚本的 `getScriptId()`，DVS 据此读取该脚本的配置。
 - 编剧卡的「剧情数据」脚本通过 `DVS_STORY` 注入工程 UUID、函数、剧情组件与对话界面。插件按 UUID 从绑定世界书读取主剧情和对应的调试图。原卡主脚本照常调用一次 `DVS.register()`，其中的普通拦截可继续按条件反复触发。旧卡脚本变量中的定义仍可使用。[编剧的固定状态](author-extension-api.md#配置与模板) · [在剧情编辑器使用组件](generation-interception-api.md#在剧情编辑器使用组件)
+
+注册时可选填顶层参数 `snapshotInterval`，正整数，默认 50。它决定有版本表每隔多少个版本建立一次快照，含段首版本。新建 swipe（同一消息的另一条回复）会提前另起一段。聊天库建立分段配置后，修改注册值只影响新库。
 
 `dvsTableOptions` 按实际表名声明每张表，`keys` 按顺序列出业务键。上例中用角色名查角色，用持有人和道具名共同查道具。每张表还可独立设置以下选项：
 
@@ -712,25 +714,39 @@ DVS 每次准备数据表时都会重新读取角色卡绑定的世界书。对�
 - 不支持 `1.2`、前导零或版本范围。
 - 构建元数据不影响优先级，两个同优先级条目会报歧义。
 
-迁移中的新增或改名业务表、数据与索引关联，由作者 SQL 明确维护。DVS 保留 `_dvs_version`、`_dvs_ext_version`、`_dvs_pending_init`、`_dvs_gc_counter`、`_dvs_index_<业务表名>`，不要把这些名称作为业务表。
+打开使用旧版完整楼层索引的聊天时，DVS 会先自动升级这个聊天库。升级保留各条回复和未选中的 swipe 对应的历史数据，不改消息中的 `fid`、业务行的 `rid` 或无版本表的两个槽位。只为转换楼层索引，无需给角色卡增加 DDL 版本。
+
+升级期间请等弹窗提示完成再离开。DVS 会先核对历史数据并等待文件保存，成功提示可手动关闭，3 秒后自动关闭。如果升级失败，当前聊天会停止准备。请根据提示区分已回滚、未写入文件、文件保存结果不明和已保存但后续处理失败。结果不明时先重新打开聊天核对，避免手动重复执行迁移 SQL。
+
+迁移中的新增或改名业务表、数据与索引关联，由作者 SQL 明确维护。DVS 保留 `_dvs_version`、`_dvs_ext_version`、`_dvs_pending_init`、`_dvs_gc_counter`、`_dvs_config`、`_dvs_versions`、`_dvs_range_<业务表名>`、`_dvs_index_<业务表名>`，不要把这些名称作为业务表。
+
+有版本表的 `_dvs_index_新表` 是只读视图。按 `fid` 查询的 SQL 可继续使用，原先直接写该索引的升级 SQL 需要改写到区间表。新聊天会从头执行 DDL，请一并修改仍会创建旧索引的历史条目。若某条 DDL 建出了旧版物理索引，DVS 会回滚该条目及其版本号。修正同一条目后重新打开聊天即可重试，已经执行成功的版本不会重跑。
+
+以下示例适用于库内间隔为 50 的聊天。自定义间隔时，视图中的两处 50 都要与该库的 `_dvs_config.snapshotInterval` 一致。
 
 ```sql
 CREATE TABLE "新表" (
   rid BLOB PRIMARY KEY CHECK(typeof(rid)='blob' AND length(rid)=16),
   名称 TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS "_dvs_index_新表" (
-  fid BLOB NOT NULL CHECK(typeof(fid)='blob' AND length(fid)=16),
-  rid BLOB NOT NULL CHECK(typeof(rid)='blob' AND length(rid)=16),
-  PRIMARY KEY(fid,rid)
+CREATE TABLE IF NOT EXISTS "_dvs_range_新表" (
+  start INTEGER NOT NULL, end INTEGER NOT NULL CHECK (end > start),
+  rid BLOB NOT NULL CHECK (typeof(rid) = 'blob' AND length(rid) = 16),
+  PRIMARY KEY (start,rid)
 ) WITHOUT ROWID;
+CREATE VIEW IF NOT EXISTS "_dvs_index_新表" AS
+SELECT v.fid, r.rid FROM _dvs_versions AS v JOIN "_dvs_range_新表" AS r
+  ON r.start BETWEEN (v.id / 50) * 50 AND v.id AND r.end > v.id;
 INSERT INTO "新表"(rid,名称)
 SELECT randomblob(16),'升级初值' WHERE [[last_fid]] IS NOT NULL;
-INSERT INTO "_dvs_index_新表"(fid,rid)
-SELECT [[last_fid]],rid FROM "新表" WHERE [[last_fid]] IS NOT NULL;
+INSERT INTO "_dvs_range_新表" (start,end,rid)
+SELECT v.id, CASE WHEN v.id = c.lastId
+  THEN (v.id / c.snapshotInterval + 1) * c.snapshotInterval ELSE v.id + 1 END, t.rid
+FROM "新表" AS t CROSS JOIN _dvs_versions AS v CROSS JOIN _dvs_config AS c
+WHERE v.fid = [[last_fid]];
 ```
 
-这是新增有版本业务表的迁移示例，需要同时在 dvsTableOptions 中增加 `新表: { keys: ['名称'] }`；旧普通表 uniqueKeys 仍可沿用 `新表: ['名称']`。
+当玩家回退到较早版本时，示例只给该版本加行。当前版本也是最后分配的版本时，区间延伸到段尾，后续正常追加会继承新行。新增有版本业务表时，需要同时在 dvsTableOptions 中增加 `新表: { keys: ['名称'] }`；旧普通表 uniqueKeys 仍可沿用 `新表: ['名称']`。
 
 | 聊天情况 | `[[last_fid]]` | 结果 |
 | --- | --- | --- |

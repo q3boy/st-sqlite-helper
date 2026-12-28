@@ -36,6 +36,10 @@ export interface ServiceErrorData {
     databasePersisted?: true;
     /** Evidence about this call's business SQL, distinct from metadata/root work. */
     businessResult?: 'not-started' | 'not-saved' | 'saved' | 'unknown';
+    /** Failure location for an internal checked transaction that waits for file persistence. */
+    transactionStage?: 'prepare' | 'begin' | 'identity' | 'command' | 'commit' | 'export' | 'write' | 'metadata' | 'cleanup';
+    commandIndex?: number;
+    statementGroup?: string;
     retryable?: boolean;
 }
 export declare function detail(error: unknown): ErrorDetail;

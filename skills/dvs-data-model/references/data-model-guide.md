@@ -17,7 +17,7 @@
 
 上表使用默认的普通、有版本表。旧普通表的 `uniqueKeys` 可以继续沿用；同名表同时出现在两处时，以 `dvsTableOptions` 的整项配置为准。需要由脚本管理的内部数据，见[内部表](../../dvs-docs/references/dvs-api.md#内部表)独立章节；是否保存历史，见[表声明](../../dvs-docs/references/dvs-api.md#注册与查询)。DVS 业务表和楼层索引表不支持 SQL 触发器。
 
-下面的迁移为有版本任务表建立业务表及楼层索引。楼层索引记录“哪个回复状态使用哪些历史行”，只建业务表还不足以让已有状态读到新行。新增无版本表使用整数 `0`、`128` 索引，已有聊天的初值由迁移同时关联到两槽位，不使用 `[[last_fid]]`；见[角色卡升级](../../dvs-docs/references/dvs-api.md#角色卡升级)。
+下面的迁移为有版本任务表建立业务表、区间表及只读视图。示例采用默认快照间隔 50。若库内间隔不同，将视图中的两处 50 换成该库的 `_dvs_config.snapshotInterval` 值。楼层索引记录“哪个回复状态使用哪些历史行”，只建业务表还不足以让已有状态读到新行。新增无版本表使用整数 `0`、`128` 索引，已有聊天的初值由迁移同时关联到两槽位，不使用 `[[last_fid]]`；见[角色卡升级](../../dvs-docs/references/dvs-api.md#角色卡升级)。
 
 ```sql
 CREATE TABLE "任务" (
@@ -26,11 +26,14 @@ CREATE TABLE "任务" (
   标题 TEXT NOT NULL,
   状态 TEXT NOT NULL DEFAULT '进行中'
 );
-CREATE TABLE IF NOT EXISTS "_dvs_index_任务" (
-  fid BLOB NOT NULL CHECK(typeof(fid)='blob' AND length(fid)=16),
-  rid BLOB NOT NULL CHECK(typeof(rid)='blob' AND length(rid)=16),
-  PRIMARY KEY(fid,rid)
+CREATE TABLE IF NOT EXISTS "_dvs_range_任务" (
+  start INTEGER NOT NULL, end INTEGER NOT NULL CHECK (end > start),
+  rid BLOB NOT NULL CHECK (typeof(rid) = 'blob' AND length(rid) = 16),
+  PRIMARY KEY (start,rid)
 ) WITHOUT ROWID;
+CREATE VIEW IF NOT EXISTS "_dvs_index_任务" AS
+SELECT v.fid, r.rid FROM _dvs_versions AS v JOIN "_dvs_range_任务" AS r
+  ON r.start BETWEEN (v.id / 50) * 50 AND v.id AND r.end > v.id;
 ```
 
 如果旧聊天从空任务列表开始，这段 SQL 已够用。如果作者决定给当前状态加入“整理书架”，在同一个迁移条目末尾加入：
@@ -39,14 +42,16 @@ CREATE TABLE IF NOT EXISTS "_dvs_index_任务" (
 INSERT INTO "任务"(rid,编号,标题,状态)
 SELECT randomblob(16),'整理书架','整理书架','进行中'
 WHERE [[last_fid]] IS NOT NULL;
-INSERT INTO "_dvs_index_任务"(fid,rid)
-SELECT [[last_fid]],rid FROM "任务"
-WHERE [[last_fid]] IS NOT NULL;
+INSERT INTO "_dvs_range_任务" (start,end,rid)
+SELECT v.id, CASE WHEN v.id = c.lastId
+  THEN (v.id / c.snapshotInterval + 1) * c.snapshotInterval ELSE v.id + 1 END, t.rid
+FROM "任务" AS t CROSS JOIN _dvs_versions AS v CROSS JOIN _dvs_config AS c
+WHERE v.fid = [[last_fid]];
 ```
 
 这里的“任务”是本版本新建的空表，所以第二条语句关联本次新行。不要把这段写法直接套到已有且保存了多份历史记录的表上。
 
-`[[last_fid]]` 是 DVS 提供的迁移标记：有当前状态时替换为该状态编号；全新聊天时替换为 `NULL`。它放在 SQL 值的位置，外面不加引号。因此全新聊天只建表，随后由该开场白的 INIT 插入初值；已有聊天执行更高版本迁移，不重跑 INIT。完整规则见[角色卡升级](../../dvs-docs/references/dvs-api.md#角色卡升级)。
+DVS 将 `[[last_fid]]` 替换为当前回复的 `fid`（16 字节 UUID），全新聊天时替换为 `NULL`。标记放在 SQL 值的位置，外面不加引号。示例用 `v.fid` 找到对应的内部编号 `v.id`，再按编号写入有效区间。因此全新聊天只建表，随后由该开场白的 INIT 插入初值；已有聊天执行更高版本迁移，不重跑 INIT。完整规则见[角色卡升级](../../dvs-docs/references/dvs-api.md#角色卡升级)。
 
 ### 改完怎样检查
 
@@ -75,8 +80,8 @@ ALTER TABLE "物品" ADD COLUMN 备注 TEXT NOT NULL DEFAULT '';
 | 字段改名 | SQL、表声明的 `keys`（或兼容的 `uniqueKeys`）、规则、宏涉及的表、回调和界面查询中是否还有旧名 |
 | 删除字段或改变类型 | 旧值怎样保留或转换；若重建表，保留每条历史记录原来的 `rid` 及其关联 |
 | 业务键变化 | 每个有效状态中是否仍能唯一定位；筛选数据、查询与模型规则是否使用完整新键 |
-| 表改名 | 注册表名、SQL、宏、回调、查询以及 `_dvs_index_<表名>` 是否同时对应 |
+| 表改名 | 注册表名、SQL、宏、回调、查询以及 `_dvs_range_<表名>` 和 `_dvs_index_<表名>` 是否同时对应 |
 
 例如从物品“名称”改为“持有人＋名称”，要明确旧物品归谁，先迁移持有人值，再将表声明的 `keys` 改为 `['持有人', '名称']`，保留该表原有的 `internal` 和 `useVersion`。后续查询、筛选和补丁都要提供两个键，不能只在注册中多加一项。
 
-保留已发布的旧 DDL，新增更高版本；新聊天会按版本依序建表和迁移，再执行 INIT。已有聊天只执行尚未成功的更高版本。检查时既看当前状态，也看保留的旧楼层，不能用删除数据库或重跑 INIT 验证升级。更复杂的表重建与关联要求见[角色卡升级](../../dvs-docs/references/dvs-api.md#角色卡升级)。
+业务结构变更时保留已有 DDL 条目，新增更高版本。新聊天会按版本依序建表和迁移，再执行 INIT，因此旧条目中直接创建或写入有版本表物理索引的 SQL 也要[改用区间表和视图](../../dvs-docs/references/migration-guide.md)。已有聊天只执行尚未成功的更高版本。检查时既看当前状态，也看保留的旧楼层，不能用删除数据库或重跑 INIT 验证升级。更复杂的表重建与关联要求见[角色卡升级](../../dvs-docs/references/dvs-api.md#角色卡升级)。

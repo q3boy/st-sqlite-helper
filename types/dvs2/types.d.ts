@@ -318,6 +318,7 @@ export interface ExtensionHelper {
     readonly lorebook: WorldbookReader;
 }
 export interface StageHelper {
+    readonly hasVersionMap?: boolean;
     readonly tablesCommitted?: boolean;
     commitTables?(): Promise<void>;
     readonly schemas?: Readonly<Record<string, TableSchema>>;

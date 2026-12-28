@@ -20,6 +20,10 @@ export interface MutationResult {
 export interface ManagementMutationResult {
     persisted: true;
 }
+export interface PersistedMutationResult {
+    committed: true;
+    persisted: true;
+}
 export interface BackgroundSaveFailure {
     stage: 'export' | 'write' | 'metadata' | 'registration';
     fileState: 'not-saved' | 'unknown' | 'saved';
@@ -49,6 +53,7 @@ export interface TransactionHooks {
     beforeSave?: () => Promise<void>;
     afterSave?: () => Promise<void>;
     management?: true;
+    persisted?: true;
 }
 /** Scoped databases keep only their identity here; the global management table has its own definition. */
 export declare const SCOPED_META_TABLE_SQL = "CREATE TABLE IF NOT EXISTS __stsh_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)";
@@ -125,8 +130,12 @@ export declare class SingleDatabase {
     transaction(commands: Command[], onComplete: (() => void) | undefined, hooks: TransactionHooks & {
         management: true;
     }): Promise<ManagementMutationResult>;
+    transaction(commands: Command[], onComplete: undefined, hooks: TransactionHooks & {
+        persisted: true;
+    }): Promise<PersistedMutationResult>;
     transaction(commands: Command[], onComplete?: () => void, hooks?: TransactionHooks & {
         management?: undefined;
+        persisted?: undefined;
     }): Promise<MutationResult>;
     private executeTransactionCommands;
     private executeCommand;

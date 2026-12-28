@@ -83,6 +83,8 @@ export interface DvsRegistration {
     requiredBuiltins?: readonly import('../../author-contracts').DvsBuiltin[];
     preNarrativeUi?: readonly (DvsPreNarrativeRegistration | StoryInteractionRegistration)[];
     uniqueKeys?: Record<string, readonly string[]>;
+    /** 每段最多容纳的版本数，默认 50，创建聊天库时固定。 */
+    snapshotInterval?: number;
     dvsTableOptions?: DvsTableOptions;
     /** Request-only rows start empty on every attempt and must be removed by preUpdate. */
     virtualTables?: Record<string, DvsVirtualTable>;

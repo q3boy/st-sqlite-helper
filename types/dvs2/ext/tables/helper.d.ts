@@ -5,5 +5,6 @@ import type { CheckedCommand } from '../../../protocol';
 export interface DvsHelperPort {
     query(sql: string, binds?: SqlBinds): Promise<QueryResult>;
     checkedTransaction(commands: CheckedCommand[]): Promise<MutationResult>;
+    persistedTransaction?(commands: CheckedCommand[]): Promise<void>;
 }
 export declare function createHelperPort(port: DatabasePort): DvsHelperPort;
